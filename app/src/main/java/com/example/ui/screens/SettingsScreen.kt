@@ -19,13 +19,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Face3
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -55,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -62,6 +68,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.audio.KoreanPronouncer
+import com.example.audio.KoreanVoiceProfile
 import com.example.domain.model.ReviewRating
 import com.example.domain.srs.CardSrsState
 import com.example.domain.srs.HourlySrsScheduler
@@ -81,6 +89,8 @@ fun SettingsScreen(
     uiState: HangulUiState,
     onSetThemeMode: (ThemeMode) -> Unit,
     onUpdateSrsConfig: (SrsConfig) -> Unit,
+    onSelectVoiceProfile: (KoreanVoiceProfile) -> Unit,
+    onTestKoreanVoice: () -> Unit,
     onPushGitHub: (token: String, gistId: String) -> Unit,
     onPullGitHub: (token: String, gistId: String) -> Unit,
     onResetProgress: () -> Unit,
@@ -90,6 +100,7 @@ fun SettingsScreen(
     val hangulColors = LocalHangulColors.current
     val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
 
     var tokenInput by remember(uiState.prefs.githubToken) { mutableStateOf(uiState.prefs.githubToken) }
     var gistIdInput by remember(uiState.prefs.githubGistId) { mutableStateOf(uiState.prefs.githubGistId) }
@@ -183,7 +194,161 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. CUSTOMIZABLE HOURLY SRS ENGINE
+            // 2. KOREAN VOICE & AUDIO (FEMALE / MALE / SYSTEM)
+            SettingsSectionCard(title = "Korean Voice & Audio") {
+                Text(
+                    text = uiState.ttsStatusNote.ifBlank { "Checking Korean speech voices..." },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (uiState.ttsAvailable) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.secondary
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val profiles = listOf(
+                        Triple(KoreanVoiceProfile.FEMALE, "Female", Icons.Default.Face3),
+                        Triple(KoreanVoiceProfile.MALE, "Male", Icons.Default.Face),
+                        Triple(KoreanVoiceProfile.SYSTEM, "System", Icons.Default.RecordVoiceOver)
+                    )
+                    profiles.forEach { (profile, label, icon) ->
+                        val selected = uiState.selectedVoiceProfile == profile
+                        Surface(
+                            onClick = { onSelectVoiceProfile(profile) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                            border = BorderStroke(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                }
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(54.dp)
+                                .testTag("voice_profile_${profile.key}")
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (!uiState.ttsAudioNotice.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = uiState.ttsAudioNotice,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = onTestKoreanVoice,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("test_korean_voice_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Test Voice")
+                    }
+
+                    OutlinedButton(
+                        onClick = { KoreanPronouncer.openInstallKoreanVoiceData(context) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("download_korean_voice_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Download KO")
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(
+                        onClick = { KoreanPronouncer.openSystemTtsSettings(context) },
+                        modifier = Modifier.testTag("open_tts_settings_button")
+                    ) {
+                        Text("Open Android Speech Settings")
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = "Open Android Speech Settings",
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
+
+            // 3. CUSTOMIZABLE HOURLY SRS ENGINE
             SettingsSectionCard(title = "Hourly SRS Timing") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -533,7 +698,7 @@ fun SettingsScreen(
                                 Text("Open Gist")
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Icon(
-                                    imageVector = Icons.Default.OpenInNew,
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                                     contentDescription = "Open GitHub Gist",
                                     modifier = Modifier.size(15.dp)
                                 )

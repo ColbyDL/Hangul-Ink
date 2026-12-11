@@ -58,11 +58,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.audio.KoreanPronouncer
+import com.example.domain.model.DeckCategory
 import com.example.domain.model.HangulCardContent
 import com.example.domain.model.ReviewRating
 import com.example.ui.ReviewSessionState
@@ -76,6 +79,7 @@ fun ReviewSessionScreen(
     intervalPreviews: Map<ReviewRating, String>,
     showStrokeByDefault: Boolean,
     ttsAvailable: Boolean,
+    ttsAudioNotice: String? = null,
     onReveal: () -> Unit,
     onToggleHint: () -> Unit,
     onRate: (ReviewRating) -> Unit,
@@ -115,8 +119,12 @@ fun ReviewSessionScreen(
             }
 
             Column(modifier = Modifier.weight(1f)) {
+                val topTitle = session.deckFilter?.title ?: when (session.categoryFilter) {
+                    DeckCategory.ALPHABET -> "All Hangul Decks"
+                    DeckCategory.NUMBERS_AND_PHRASES -> "Numbers & Phrases"
+                }
                 Text(
-                    text = session.deckFilter?.title ?: "All Hangul Decks",
+                    text = topTitle,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -210,6 +218,7 @@ fun ReviewSessionScreen(
                     totalCards = session.queue.size,
                     hintVisible = session.hintVisible,
                     ttsAvailable = ttsAvailable,
+                    ttsAudioNotice = ttsAudioNotice,
                     onToggleHint = onToggleHint,
                     onSpeak = { onSpeak(card.ttsText, false) },
                     onReveal = onReveal,
@@ -224,6 +233,7 @@ fun ReviewSessionScreen(
                     intervalPreviews = intervalPreviews,
                     showStrokeByDefault = showStrokeByDefault,
                     ttsAvailable = ttsAvailable,
+                    ttsAudioNotice = ttsAudioNotice,
                     onSpeak = onSpeak,
                     onRate = onRate,
                     modifier = Modifier
@@ -243,11 +253,13 @@ private fun FlashcardFrontView(
     totalCards: Int,
     hintVisible: Boolean,
     ttsAvailable: Boolean,
+    ttsAudioNotice: String?,
     onToggleHint: () -> Unit,
     onSpeak: () -> Unit,
     onReveal: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     Column(
         modifier = modifier.padding(horizontal = 20.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -294,14 +306,22 @@ private fun FlashcardFrontView(
                     )
                 }
 
-                // Centered Hero Hangul Glyph
+                // Centered Hero Hangul Glyph / Phrase
                 Column(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    val heroSize = when {
+                        card.character.length <= 1 -> 112.sp
+                        card.character.length <= 2 -> 72.sp
+                        card.character.length <= 4 -> 52.sp
+                        card.character.length <= 6 -> 40.sp
+                        else -> 32.sp
+                    }
                     Text(
                         text = card.character,
-                        fontSize = 112.sp,
+                        fontSize = heroSize,
+                        lineHeight = heroSize * 1.2f,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center
@@ -310,7 +330,11 @@ private fun FlashcardFrontView(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     Text(
-                        text = "What is the rough English sound?",
+                        text = if (card.deck.isAlphabet) {
+                            "What is the rough English sound?"
+                        } else {
+                            "What does this mean & how does it sound?"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -339,41 +363,59 @@ private fun FlashcardFrontView(
                 }
 
                 // Bottom quick audio & hint buttons inside card
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    OutlinedButton(
-                        onClick = onToggleHint,
-                        shape = CircleShape,
-                        modifier = Modifier.testTag("toggle_hint_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Lightbulb,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                    if (!ttsAudioNotice.isNullOrBlank()) {
+                        Text(
+                            text = ttsAudioNotice,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(bottom = 8.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (hintVisible) "Hide Hint" else "Hint")
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = onToggleHint,
+                            shape = CircleShape,
+                            modifier = Modifier.testTag("toggle_hint_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Lightbulb,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (hintVisible) "Hide Hint" else "Hint")
+                        }
 
-                    if (ttsAvailable) {
                         Spacer(modifier = Modifier.width(10.dp))
                         FilledTonalButton(
-                            onClick = onSpeak,
+                            onClick = {
+                                if (ttsAvailable) {
+                                    onSpeak()
+                                } else {
+                                    KoreanPronouncer.openInstallKoreanVoiceData(context)
+                                }
+                            },
                             shape = CircleShape,
                             modifier = Modifier.testTag("front_audio_button")
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                contentDescription = "Listen to pronunciation",
+                                contentDescription = if (ttsAvailable) "Listen to pronunciation" else "Install Korean voice",
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Listen")
+                            Text(if (ttsAvailable) "Listen" else "Install KO Voice")
                         }
                     }
                 }
@@ -391,7 +433,7 @@ private fun FlashcardFrontView(
                 .testTag("reveal_answer_button")
         ) {
             Text(
-                text = "Reveal Sound & Strokes",
+                text = if (card.deck.isAlphabet) "Reveal Sound & Strokes" else "Reveal Meaning & Audio",
                 style = MaterialTheme.typography.titleMedium
             )
         }
@@ -406,10 +448,12 @@ private fun FlashcardBackView(
     intervalPreviews: Map<ReviewRating, String>,
     showStrokeByDefault: Boolean,
     ttsAvailable: Boolean,
+    ttsAudioNotice: String?,
     onSpeak: (String, Boolean) -> Unit,
     onRate: (ReviewRating) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var traceMode by remember(card.id) { mutableStateOf(false) }
 
     Column(modifier = modifier) {
@@ -431,30 +475,91 @@ private fun FlashcardBackView(
                         .fillMaxWidth()
                         .padding(18.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(76.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer)
+                    if (card.deck.isAlphabet) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = card.character,
-                                fontSize = 44.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(76.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                            ) {
+                                Text(
+                                    text = card.character,
+                                    fontSize = 44.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(16.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "ROUGH ENGLISH SOUND",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = card.roughEnglish,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = card.nameKorean,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = card.character,
+                                        fontSize = if (card.character.length <= 4) 34.sp else 26.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (card.numberBadge != null) {
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primary
+                                        ) {
+                                            Text(
+                                                text = card.numberBadge,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
 
-                        Spacer(modifier = Modifier.width(16.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
 
-                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "ROUGH ENGLISH SOUND",
+                                text = "MEANING & PRONUNCIATION",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -466,7 +571,7 @@ private fun FlashcardBackView(
                             )
                             Text(
                                 text = card.nameKorean,
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -480,19 +585,24 @@ private fun FlashcardBackView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         FilledTonalButton(
-                            onClick = { onSpeak(card.ttsText, false) },
-                            enabled = ttsAvailable,
+                            onClick = {
+                                if (ttsAvailable) {
+                                    onSpeak(card.ttsText, false)
+                                } else {
+                                    KoreanPronouncer.openInstallKoreanVoiceData(context)
+                                }
+                            },
                             shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                             modifier = Modifier.testTag("back_audio_normal")
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                contentDescription = "Pronounce normal speed",
+                                contentDescription = if (ttsAvailable) "Pronounce normal speed" else "Install Korean voice",
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (ttsAvailable) "Pronounce" else "No KO Voice")
+                            Text(if (ttsAvailable) "Pronounce" else "Install KO Voice")
                         }
 
                         if (ttsAvailable) {
@@ -511,6 +621,15 @@ private fun FlashcardBackView(
                                 Text("Slow")
                             }
                         }
+                    }
+
+                    if (!ttsAudioNotice.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = ttsAudioNotice,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -557,56 +676,58 @@ private fun FlashcardBackView(
                 }
             }
 
-            // Interactive Animated Stroke Order & Finger-Tracing Panel
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+            // Interactive Animated Stroke Order & Finger-Tracing Panel (single-glyph Hangul cards)
+            if (card.deck.isAlphabet) {
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        ModeToggleChip(
-                            label = "Stroke Order",
-                            selected = !traceMode,
-                            icon = Icons.Default.Brush,
-                            onClick = { traceMode = false },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("card_mode_animate")
-                        )
-                        ModeToggleChip(
-                            label = "Trace Practice",
-                            selected = traceMode,
-                            icon = Icons.Default.Draw,
-                            onClick = { traceMode = true },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("card_mode_trace")
-                        )
-                    }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ModeToggleChip(
+                                label = "Stroke Order",
+                                selected = !traceMode,
+                                icon = Icons.Default.Brush,
+                                onClick = { traceMode = false },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("card_mode_animate")
+                            )
+                            ModeToggleChip(
+                                label = "Trace Practice",
+                                selected = traceMode,
+                                icon = Icons.Default.Draw,
+                                onClick = { traceMode = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("card_mode_trace")
+                            )
+                        }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
-                    if (!traceMode) {
-                        AnimatedStrokeCanvas(
-                            character = card.character,
-                            canvasMaxSize = 196.dp,
-                            autoPlay = showStrokeByDefault,
-                            showControls = true
-                        )
-                    } else {
-                        FingerTracingCanvas(
-                            character = card.character,
-                            canvasMaxSize = 216.dp
-                        )
+                        if (!traceMode) {
+                            AnimatedStrokeCanvas(
+                                character = card.character,
+                                canvasMaxSize = 196.dp,
+                                autoPlay = showStrokeByDefault,
+                                showControls = true
+                            )
+                        } else {
+                            FingerTracingCanvas(
+                                character = card.character,
+                                canvasMaxSize = 216.dp
+                            )
+                        }
                     }
                 }
             }

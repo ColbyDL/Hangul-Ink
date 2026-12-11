@@ -1,11 +1,17 @@
 package com.example.domain.model
 
+enum class DeckCategory {
+    ALPHABET,
+    NUMBERS_AND_PHRASES
+}
+
 enum class HangulDeck(
     val id: String,
     val title: String,
     val koreanSubtitle: String,
     val description: String,
-    val badgeChar: String
+    val badgeChar: String,
+    val category: DeckCategory = DeckCategory.ALPHABET
 ) {
     BASIC_CONSONANTS(
         id = "basic_consonants",
@@ -48,9 +54,39 @@ enum class HangulDeck(
         koreanSubtitle = "받침 음절",
         description = "20 final-consonant & double-batchim blocks",
         badgeChar = "한"
+    ),
+    NATIVE_NUMBERS(
+        id = "native_numbers",
+        title = "Native Numbers",
+        koreanSubtitle = "고유어 숫자",
+        description = "Counting objects, age & hours (하나, 둘, 셋…)",
+        badgeChar = "하나",
+        category = DeckCategory.NUMBERS_AND_PHRASES
+    ),
+    SINO_NUMBERS(
+        id = "sino_numbers",
+        title = "Sino-Korean Numbers",
+        koreanSubtitle = "한자어 숫자",
+        description = "Prices, dates, minutes & phone numbers (일, 이, 삼…)",
+        badgeChar = "123",
+        category = DeckCategory.NUMBERS_AND_PHRASES
+    ),
+    BASIC_PHRASES(
+        id = "basic_phrases",
+        title = "Basic Phrases",
+        koreanSubtitle = "기초 회화",
+        description = "Everyday greetings, politeness & travel essentials",
+        badgeChar = "안녕",
+        category = DeckCategory.NUMBERS_AND_PHRASES
     );
 
+    val isAlphabet: Boolean get() = category == DeckCategory.ALPHABET
+
     companion object {
+        val alphabetDecks: List<HangulDeck> = entries.filter { it.category == DeckCategory.ALPHABET }
+        val numbersAndPhrasesDecks: List<HangulDeck> =
+            entries.filter { it.category == DeckCategory.NUMBERS_AND_PHRASES }
+
         fun fromId(id: String): HangulDeck =
             entries.firstOrNull { it.id == id } ?: BASIC_CONSONANTS
     }
@@ -67,7 +103,8 @@ data class HangulCardContent(
     val mnemonic: String,
     val components: List<String> = emptyList(),
     val exampleWord: String? = null,
-    val ttsText: String
+    val ttsText: String,
+    val numberBadge: String? = null
 )
 
 data class StrokePoint(

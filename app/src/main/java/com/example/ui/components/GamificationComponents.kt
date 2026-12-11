@@ -63,8 +63,8 @@ fun CeladonHeroBanner(
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
     ) {
         Image(
-            painter = painterResource(id = R.drawable.img_celadon_banner_1796952258534),
-            contentDescription = "Korean celadon ink mountain landscape",
+            painter = painterResource(id = R.drawable.img_seoul_skyline_banner_1796959422733),
+            contentDescription = "Seoul skyline at twilight with N Seoul Tower and Lotte World Tower",
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .matchParentSize()
@@ -76,9 +76,9 @@ fun CeladonHeroBanner(
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            surfaceColor.copy(alpha = 0.94f),
-                            surfaceColor.copy(alpha = 0.80f),
-                            surfaceColor.copy(alpha = 0.35f)
+                            surfaceColor.copy(alpha = 0.88f),
+                            surfaceColor.copy(alpha = 0.56f),
+                            surfaceColor.copy(alpha = 0.14f)
                         )
                     )
                 )

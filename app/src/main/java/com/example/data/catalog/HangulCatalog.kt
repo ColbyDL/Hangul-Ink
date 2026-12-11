@@ -5,7 +5,7 @@ import com.example.domain.model.HangulDeck
 
 object HangulCatalog {
 
-    val allCards: List<HangulCardContent> = listOf(
+    val alphabetCards: List<HangulCardContent> = listOf(
         // ==================== 1. BASIC CONSONANTS (14) ====================
         HangulCardContent(
             id = "bc_giyeok",
@@ -17,7 +17,7 @@ object HangulCatalog {
             finalSoundNote = "Final (batchim): unreleased 'k' stop",
             mnemonic = "Shaped like a Gun (g) — also mirrors the back of your tongue raised",
             exampleWord = "가방 (gabang) — bag",
-            ttsText = "기역. 그"
+            ttsText = "그"
         ),
         HangulCardContent(
             id = "bc_nieun",
@@ -29,7 +29,7 @@ object HangulCatalog {
             finalSoundNote = "Final (batchim): holds steady as 'n'",
             mnemonic = "Looks like a Nose profile (n) — tongue tip touching the upper gum",
             exampleWord = "나무 (namu) — tree",
-            ttsText = "니은. 느"
+            ttsText = "느"
         ),
         HangulCardContent(
             id = "bc_digeut",
@@ -41,7 +41,7 @@ object HangulCatalog {
             finalSoundNote = "Final (batchim): unreleased 't' stop",
             mnemonic = "Shaped like a Door frame (d)",
             exampleWord = "다리 (dari) — bridge / leg",
-            ttsText = "디귿. 드"
+            ttsText = "드"
         ),
         HangulCardContent(
             id = "bc_rieul",
@@ -53,7 +53,7 @@ object HangulCatalog {
             finalSoundNote = "Final (batchim): sounds like a clean 'l'",
             mnemonic = "Winds like a Rattlesnake (r) or a winding Road",
             exampleWord = "라면 (ramyeon) — ramen",
-            ttsText = "리을. 르"
+            ttsText = "르"
         ),
         HangulCardContent(
             id = "bc_mieum",
@@ -65,7 +65,7 @@ object HangulCatalog {
             finalSoundNote = "Final (batchim): stays a crisp 'm'",
             mnemonic = "A square Mouth (m) or Mail envelope",
             exampleWord = "마음 (maeum) — heart / mind",
-            ttsText = "미음. 므"
+            ttsText = "므"
         ),
         HangulCardContent(
             id = "bc_bieup",
@@ -77,7 +77,7 @@ object HangulCatalog {
             finalSoundNote = "Final (batchim): unreleased 'p' stop",
             mnemonic = "Looks like a half-filled Bucket (b)",
             exampleWord = "바다 (bada) — sea / ocean",
-            ttsText = "비읍. 브"
+            ttsText = "브"
         ),
         HangulCardContent(
             id = "bc_siot",
@@ -89,7 +89,7 @@ object HangulCatalog {
             finalSoundNote = "Final (batchim): unreleased 't' stop",
             mnemonic = "Looks like a Standing person (s) or Summit peak",
             exampleWord = "사랑 (sarang) — love",
-            ttsText = "시옷. 스"
+            ttsText = "스"
         ),
         HangulCardContent(
             id = "bc_ieung",
@@ -101,7 +101,7 @@ object HangulCatalog {
             finalSoundNote = "Final (batchim): resonant '-ng' sound",
             mnemonic = "A zero circle — zero sound at the start, ringing gong (-ng) at the end",
             exampleWord = "아이 (ai) — child",
-            ttsText = "이응. 응"
+            ttsText = "응"
         ),
         HangulCardContent(
             id = "bc_jieut",
@@ -113,7 +113,7 @@ object HangulCatalog {
             finalSoundNote = "Final (batchim): unreleased 't' stop",
             mnemonic = "ㅅ wearing a flat Jacket roof (j)",
             exampleWord = "지도 (jido) — map",
-            ttsText = "지읒. 즈"
+            ttsText = "즈"
         ),
         HangulCardContent(
             id = "bc_chieut",
@@ -125,7 +125,7 @@ object HangulCatalog {
             finalSoundNote = "Final (batchim): unreleased 't' stop",
             mnemonic = "ㅈ with a little top hat — 'CH'ief with a crown",
             exampleWord = "차 (cha) — tea / car",
-            ttsText = "치읓. 츠"
+            ttsText = "츠"
         ),
         HangulCardContent(
             id = "bc_kieuk",
@@ -137,7 +137,7 @@ object HangulCatalog {
             finalSoundNote = "Final (batchim): unreleased 'k' stop",
             mnemonic = "ㄱ with an extra Key tooth (k)",
             exampleWord = "커피 (keopi) — coffee",
-            ttsText = "키읔. 크"
+            ttsText = "크"
         ),
         HangulCardContent(
             id = "bc_tieut",
@@ -149,7 +149,7 @@ object HangulCatalog {
             finalSoundNote = "Final (batchim): unreleased 't' stop",
             mnemonic = "ㄷ with a middle shelf — looks like an E for 'T'able tiers",
             exampleWord = "토마토 (tomato) — tomato",
-            ttsText = "티읕. 트"
+            ttsText = "트"
         ),
         HangulCardContent(
             id = "bc_pieup",
@@ -161,7 +161,7 @@ object HangulCatalog {
             finalSoundNote = "Final (batchim): unreleased 'p' stop",
             mnemonic = "Looks like the Greek letter Pi (π) → 'p'",
             exampleWord = "포도 (podo) — grape",
-            ttsText = "피읖. 프"
+            ttsText = "프"
         ),
         HangulCardContent(
             id = "bc_hieut",
@@ -173,7 +173,7 @@ object HangulCatalog {
             finalSoundNote = "Final (batchim): silent/t-stop or aspirates the next consonant",
             mnemonic = "A person wearing a wide Hat (h)",
             exampleWord = "하늘 (haneul) — sky",
-            ttsText = "히읗. 흐"
+            ttsText = "흐"
         ),
 
         // ==================== 2. BASIC VOWELS (10) ====================
@@ -1022,7 +1022,7 @@ object HangulCatalog {
             mnemonic = "ㅇ + ㅣ + ㄹㄱ — essential verb stem for reading",
             components = listOf("ㅇ", "ㅣ", "ㄹ", "ㄱ"),
             exampleWord = "읽다 (ikda) — to read",
-            ttsText = "읽다"
+            ttsText = "읽"
         ),
         HangulCardContent(
             id = "bb_gap",
@@ -1039,8 +1039,18 @@ object HangulCatalog {
         )
     )
 
+    val numbersAndPhrasesCards: List<HangulCardContent> = NumbersAndPhrasesCatalog.allCards
+
+    val allCards: List<HangulCardContent> = alphabetCards + numbersAndPhrasesCards
+
     val byId: Map<String, HangulCardContent> = allCards.associateBy { it.id }
 
     fun cardsForDeck(deck: HangulDeck): List<HangulCardContent> =
         allCards.filter { it.deck == deck }
+
+    fun cardsForCategory(category: com.example.domain.model.DeckCategory): List<HangulCardContent> =
+        when (category) {
+            com.example.domain.model.DeckCategory.ALPHABET -> alphabetCards
+            com.example.domain.model.DeckCategory.NUMBERS_AND_PHRASES -> numbersAndPhrasesCards
+        }
 }

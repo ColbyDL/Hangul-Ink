@@ -42,10 +42,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.audio.KoreanPronouncer
 import com.example.data.catalog.HangulCatalog
 import com.example.domain.model.HangulDeck
 import com.example.ui.HangulUiState
@@ -59,9 +61,11 @@ fun BrushStudioScreen(
     onSpeak: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val activeCard = HangulCatalog.byId[uiState.selectedBrushCardId] ?: HangulCatalog.allCards.first()
+    val activeCard = HangulCatalog.byId[uiState.selectedBrushCardId]?.takeIf { it.deck.isAlphabet }
+        ?: HangulCatalog.alphabetCards.first()
     var selectedDeck by remember(activeCard.id) { mutableStateOf(activeCard.deck) }
     var showTraceTab by remember { mutableStateOf(true) }
+    val context = LocalContext.current
 
     val deckCards = remember(selectedDeck) { HangulCatalog.cardsForDeck(selectedDeck) }
 
@@ -95,7 +99,7 @@ fun BrushStudioScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(HangulDeck.entries, key = { it.id }) { deck ->
+                items(HangulDeck.alphabetDecks, key = { it.id }) { deck ->
                     FilterChip(
                         selected = selectedDeck == deck,
                         onClick = {
@@ -194,18 +198,23 @@ fun BrushStudioScreen(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(
-                            onClick = { onSpeak(activeCard.ttsText, false) },
-                            enabled = uiState.ttsAvailable,
+                            onClick = {
+                                if (uiState.ttsAvailable) {
+                                    onSpeak(activeCard.ttsText, false)
+                                } else {
+                                    KoreanPronouncer.openInstallKoreanVoiceData(context)
+                                }
+                            },
                             shape = CircleShape,
                             modifier = Modifier.testTag("brush_audio_normal")
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                contentDescription = "Listen",
+                                contentDescription = if (uiState.ttsAvailable) "Listen" else "Install Korean voice",
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (uiState.ttsAvailable) "Pronounce" else "No KO Voice")
+                            Text(if (uiState.ttsAvailable) "Pronounce" else "Install KO Voice")
                         }
                         if (uiState.ttsAvailable) {
                             OutlinedButton(
@@ -222,6 +231,15 @@ fun BrushStudioScreen(
                                 Text("Slow")
                             }
                         }
+                    }
+
+                    if (!uiState.ttsAudioNotice.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = uiState.ttsAudioNotice,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
                     }
                 }
             }

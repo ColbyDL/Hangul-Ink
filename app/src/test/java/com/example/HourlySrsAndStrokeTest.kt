@@ -32,9 +32,9 @@ class HourlySrsAndStrokeTest {
     }
 
     @Test
-    fun `every Hangul catalog card generates valid normalized stroke paths`() {
-        assertTrue(HangulCatalog.allCards.size >= 84)
-        for (card in HangulCatalog.allCards) {
+    fun `every Hangul alphabet card generates valid normalized stroke paths`() {
+        assertTrue(HangulCatalog.alphabetCards.size >= 84)
+        for (card in HangulCatalog.alphabetCards) {
             val strokes = HangulStrokeEngine.strokesFor(card.character)
             assertTrue("Missing strokes for ${card.character}", strokes.isNotEmpty())
             for (stroke in strokes) {
@@ -44,6 +44,19 @@ class HourlySrsAndStrokeTest {
                     assertTrue("y out of bounds for ${card.character}: ${pt.y}", pt.y in 0f..1f)
                 }
             }
+        }
+    }
+
+    @Test
+    fun `numbers and phrases catalog has unique ids and valid audio text`() {
+        val cards = HangulCatalog.numbersAndPhrasesCards
+        assertTrue(cards.size >= 40)
+        assertEquals(HangulCatalog.allCards.size, HangulCatalog.byId.size)
+        for (card in cards) {
+            assertTrue("Missing Korean text for ${card.id}", card.character.isNotBlank())
+            assertTrue("Missing English meaning for ${card.id}", card.roughEnglish.isNotBlank())
+            assertTrue("Missing TTS text for ${card.id}", card.ttsText.isNotBlank())
+            assertTrue("Expected non-alphabet deck for ${card.id}", !card.deck.isAlphabet)
         }
     }
 

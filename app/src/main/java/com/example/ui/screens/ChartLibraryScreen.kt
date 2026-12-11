@@ -50,11 +50,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.audio.KoreanPronouncer
 import com.example.data.catalog.HangulCatalog
 import com.example.domain.model.HangulCardContent
 import com.example.domain.model.HangulDeck
@@ -79,12 +81,13 @@ fun ChartLibraryScreen(
     var query by remember { mutableStateOf("") }
     var inspectingCard by remember { mutableStateOf<HangulCardContent?>(null) }
     val baseMins = uiState.prefs.srsConfig.baseIntervalMinutes
+    val context = LocalContext.current
 
     val deckAndSearchCards = remember(selectedDeck, query) {
         val base = if (selectedDeck != null) {
             HangulCatalog.cardsForDeck(selectedDeck!!)
         } else {
-            HangulCatalog.allCards
+            HangulCatalog.alphabetCards
         }
         val trimmed = query.trim().lowercase()
         if (trimmed.isEmpty()) {
@@ -171,11 +174,11 @@ fun ChartLibraryScreen(
                     FilterChip(
                         selected = selectedDeck == null,
                         onClick = { selectedDeck = null },
-                        label = { Text("All (${HangulCatalog.allCards.size})") },
+                        label = { Text("All (${HangulCatalog.alphabetCards.size})") },
                         modifier = Modifier.testTag("chart_filter_all")
                     )
                 }
-                items(HangulDeck.entries, key = { it.id }) { deck ->
+                items(HangulDeck.alphabetDecks, key = { it.id }) { deck ->
                     FilterChip(
                         selected = selectedDeck == deck,
                         onClick = { selectedDeck = deck },
@@ -271,18 +274,23 @@ fun ChartLibraryScreen(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     FilledTonalButton(
-                        onClick = { onSpeak(currentCard.ttsText, false) },
-                        enabled = uiState.ttsAvailable,
+                        onClick = {
+                            if (uiState.ttsAvailable) {
+                                onSpeak(currentCard.ttsText, false)
+                            } else {
+                                KoreanPronouncer.openInstallKoreanVoiceData(context)
+                            }
+                        },
                         shape = CircleShape,
                         modifier = Modifier.testTag("inspector_audio_normal")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = "Listen",
+                            contentDescription = if (uiState.ttsAvailable) "Listen" else "Install Korean voice",
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (uiState.ttsAvailable) "Pronounce" else "No KO Voice")
+                        Text(if (uiState.ttsAvailable) "Pronounce" else "Install KO Voice")
                     }
                     if (uiState.ttsAvailable) {
                         OutlinedButton(
@@ -299,6 +307,15 @@ fun ChartLibraryScreen(
                             Text("Slow")
                         }
                     }
+                }
+
+                if (!uiState.ttsAudioNotice.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = uiState.ttsAudioNotice,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))

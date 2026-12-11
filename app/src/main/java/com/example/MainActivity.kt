@@ -1,5 +1,6 @@
 package com.example
 
+import android.media.AudioManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,10 +14,12 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Tune
@@ -30,6 +33,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +43,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.audio.KoreanPronouncer
@@ -46,9 +53,11 @@ import com.example.data.local.HangulDatabase
 import com.example.data.preferences.UserPreferencesStore
 import com.example.data.repository.HangulRepository
 import com.example.data.sync.GitHubGistSyncService
+import com.example.domain.model.DeckCategory
 import com.example.ui.HangulViewModel
 import com.example.ui.screens.BrushStudioScreen
 import com.example.ui.screens.ChartLibraryScreen
+import com.example.ui.screens.NumbersPhrasesScreen
 import com.example.ui.screens.ReviewSessionScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StudyHomeScreen
@@ -61,25 +70,29 @@ private enum class AppDestination(
     val unselectedIcon: ImageVector
 ) {
     STUDY("study", "Study", Icons.Filled.School, Icons.Outlined.School),
+    BASICS("basics", "Phrases", Icons.Filled.Forum, Icons.Outlined.Forum),
     CHART("chart", "Chart", Icons.Filled.GridView, Icons.Outlined.GridView),
     BRUSH("brush", "Brush", Icons.Filled.Brush, Icons.Outlined.Brush),
     SETTINGS("settings", "Settings", Icons.Filled.Tune, Icons.Outlined.Tune)
 }
 
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Ensure physical volume buttons always adjust Media volume for Korean pronunciation audio
+        volumeControlStream = AudioManager.STREAM_MUSIC
 
-        val db = HangulDatabase.getInstance(applicationContext)
-        val prefs = UserPreferencesStore(applicationContext)
+        val appCtx = applicationContext
+        val db = HangulDatabase.getInstance(appCtx)
+        val prefs = UserPreferencesStore(appCtx)
         val syncService = GitHubGistSyncService()
         val repository = HangulRepository(db.hangulDao(), prefs, syncService)
-        val pronouncer = KoreanPronouncer(applicationContext)
 
         setContent {
             val viewModel: HangulViewModel = viewModel(
-                factory = HangulViewModel.factory(repository, pronouncer)
+                factory = HangulViewModel.factory(repository) { KoreanPronouncer(appCtx) }
             )
             HangulInkApp(viewModel = viewModel)
         }
@@ -90,6 +103,17 @@ class MainActivity : ComponentActivity() {
 private fun HangulInkApp(viewModel: HangulViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var currentDestination by rememberSaveable { mutableStateOf(AppDestination.STUDY) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshAudio()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     HangulInkTheme(themeMode = uiState.prefs.themeMode) {
         Surface(
@@ -109,6 +133,7 @@ private fun HangulInkApp(viewModel: HangulViewModel) {
                     intervalPreviews = intervalPreviews,
                     showStrokeByDefault = uiState.prefs.srsConfig.showStrokeOnReveal,
                     ttsAvailable = uiState.ttsAvailable,
+                    ttsAudioNotice = uiState.ttsAudioNotice,
                     onReveal = viewModel::revealCard,
                     onToggleHint = viewModel::toggleHint,
                     onRate = viewModel::rateCurrentCard,
@@ -116,6 +141,7 @@ private fun HangulInkApp(viewModel: HangulViewModel) {
                     onRestartPractice = {
                         viewModel.startReviewSession(
                             deck = uiState.reviewSession.deckFilter,
+                            category = uiState.reviewSession.categoryFilter,
                             practiceAhead = true
                         )
                     },
@@ -210,9 +236,32 @@ private fun MainTabContent(
     when (destination) {
         AppDestination.STUDY -> StudyHomeScreen(
             uiState = uiState,
-            onStartReviewAll = { ahead -> viewModel.startReviewSession(deck = null, practiceAhead = ahead) },
-            onStartDeckReview = { deck, ahead -> viewModel.startReviewSession(deck = deck, practiceAhead = ahead) },
+            onStartReviewAll = { ahead ->
+                viewModel.startReviewSession(
+                    deck = null,
+                    category = DeckCategory.ALPHABET,
+                    practiceAhead = ahead
+                )
+            },
+            onStartDeckReview = { deck, ahead ->
+                viewModel.startReviewSession(deck = deck, practiceAhead = ahead)
+            },
             onOpenSrsSettings = { onNavigateTo(AppDestination.SETTINGS) },
+            modifier = modifier
+        )
+        AppDestination.BASICS -> NumbersPhrasesScreen(
+            uiState = uiState,
+            onStartQuizAll = { ahead ->
+                viewModel.startReviewSession(
+                    deck = null,
+                    category = DeckCategory.NUMBERS_AND_PHRASES,
+                    practiceAhead = ahead
+                )
+            },
+            onStartDeckQuiz = { deck, ahead ->
+                viewModel.startReviewSession(deck = deck, practiceAhead = ahead)
+            },
+            onSpeak = viewModel::speak,
             modifier = modifier
         )
         AppDestination.CHART -> ChartLibraryScreen(
@@ -234,6 +283,8 @@ private fun MainTabContent(
             uiState = uiState,
             onSetThemeMode = viewModel::setThemeMode,
             onUpdateSrsConfig = viewModel::updateSrsConfig,
+            onSelectVoiceProfile = viewModel::selectKoreanVoiceProfile,
+            onTestKoreanVoice = viewModel::testKoreanVoice,
             onPushGitHub = viewModel::pushBackupToGitHub,
             onPullGitHub = viewModel::pullBackupFromGitHub,
             onResetProgress = viewModel::resetAllProgress,

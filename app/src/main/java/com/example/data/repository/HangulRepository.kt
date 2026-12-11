@@ -70,6 +70,8 @@ class HangulRepository(
 
     suspend fun setThemeMode(mode: ThemeMode) = prefsStore.setThemeMode(mode)
 
+    suspend fun setPreferredVoiceId(voiceId: String) = prefsStore.setPreferredVoiceId(voiceId)
+
     suspend fun updateSrsConfig(config: SrsConfig) = prefsStore.updateSrsConfig(config)
 
     suspend fun saveGitHubCredentials(token: String, gistId: String) =

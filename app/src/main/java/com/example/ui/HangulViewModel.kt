@@ -4,11 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.audio.KoreanPronouncer
+import com.example.audio.KoreanVoiceProfile
 import com.example.data.catalog.HangulCatalog
 import com.example.data.preferences.UserProfilePrefs
 import com.example.data.repository.HangulRepository
 import com.example.data.sync.GitHubSyncOutcome
 import com.example.domain.model.CalligraphyRank
+import com.example.domain.model.DeckCategory
 import com.example.domain.model.HangulCardContent
 import com.example.domain.model.HangulDeck
 import com.example.domain.model.MasteryStage
@@ -45,6 +47,7 @@ data class DeckSummary(
 data class ReviewSessionState(
     val active: Boolean = false,
     val deckFilter: HangulDeck? = null,
+    val categoryFilter: DeckCategory = DeckCategory.ALPHABET,
     val practiceAhead: Boolean = false,
     val queue: List<HangulCardContent> = emptyList(),
     val currentIndex: Int = 0,
@@ -75,16 +78,25 @@ data class HangulUiState(
     val totalNewAvailableToday: Int = 0,
     val totalDueNow: Int = 0,
     val totalMastered: Int = 0,
-    val totalCards: Int = HangulCatalog.allCards.size,
+    val totalCards: Int = HangulCatalog.alphabetCards.size,
     val nextGlobalDueMillis: Long? = null,
+    val vocabDeckSummaries: List<DeckSummary> = emptyList(),
+    val vocabReviewsDue: Int = 0,
+    val vocabNewAvailableToday: Int = 0,
+    val vocabReadyToday: Int = 0,
+    val vocabMastered: Int = 0,
+    val vocabTotalCards: Int = HangulCatalog.numbersAndPhrasesCards.size,
+    val vocabNextDueMillis: Long? = null,
     val todayReviews: Int = 0,
     val rank: CalligraphyRank = CalligraphyRank.forXp(0),
     val nowMillis: Long = System.currentTimeMillis(),
     val reviewSession: ReviewSessionState = ReviewSessionState(),
-    val selectedBrushCardId: String = HangulCatalog.allCards.first().id,
+    val selectedBrushCardId: String = HangulCatalog.alphabetCards.first().id,
     val syncBanner: SyncBannerState = SyncBannerState.Idle,
     val ttsAvailable: Boolean = false,
-    val ttsStatusNote: String = ""
+    val ttsStatusNote: String = "",
+    val ttsAudioNotice: String? = null,
+    val selectedVoiceProfile: KoreanVoiceProfile = KoreanVoiceProfile.FEMALE
 )
 
 class HangulViewModel(
@@ -112,22 +124,41 @@ class HangulViewModel(
         Quadruple(prefs, progressMap, todayCount, now)
     }
 
+    private val audioStateFlow = combine(
+        pronouncer.isAvailable,
+        pronouncer.statusNote,
+        pronouncer.audioNotice,
+        pronouncer.selectedProfile
+    ) { ttsReady, ttsNote, audioNotice, profile ->
+        Quadruple(ttsReady, ttsNote, audioNotice, profile)
+    }
+
     private val uiControlsFlow = combine(
         reviewSessionFlow,
         selectedBrushCardFlow,
         syncBannerFlow,
-        pronouncer.isAvailable,
-        pronouncer.statusNote
-    ) { session, brushId, syncState, ttsReady, ttsNote ->
-        Quintuple(session, brushId, syncState, ttsReady, ttsNote)
+        audioStateFlow
+    ) { session, brushId, syncState, audio ->
+        Quadruple(session, brushId, syncState, audio)
+    }
+
+    init {
+        viewModelScope.launch {
+            repository.userPrefs.collect { prefs ->
+                if (prefs.preferredVoiceId.isNotBlank()) {
+                    pronouncer.applyPreferredProfileKey(prefs.preferredVoiceId)
+                }
+            }
+        }
     }
 
     val uiState: StateFlow<HangulUiState> = combine(baseDataFlow, uiControlsFlow) { base, ctrl ->
         val (prefs, progressMap, todayCount, now) = base
-        val (session, brushId, syncState, ttsReady, ttsNote) = ctrl
+        val (session, brushId, syncState, audio) = ctrl
+        val (ttsReady, ttsNote, audioNotice, voiceProfile) = audio
         val baseMins = prefs.srsConfig.baseIntervalMinutes
 
-        val summaries = HangulDeck.entries.map { deck ->
+        val allSummaries = HangulDeck.entries.map { deck ->
             val cards = HangulCatalog.cardsForDeck(deck)
             var reviewsDue = 0
             var untouchedC = 0
@@ -165,25 +196,44 @@ class HangulViewModel(
             )
         }
 
-        val totalReviewsDue = summaries.sumOf { it.reviewsDueCount }
-        val totalUntouched = summaries.sumOf { it.untouchedCount }
+        val alphabetSummaries = allSummaries.filter { it.deck.category == DeckCategory.ALPHABET }
+        val vocabSummaries = allSummaries.filter { it.deck.category == DeckCategory.NUMBERS_AND_PHRASES }
+
         val dailyGoal = prefs.srsConfig.dailyReviewGoal
+
+        val totalReviewsDue = alphabetSummaries.sumOf { it.reviewsDueCount }
+        val totalUntouched = alphabetSummaries.sumOf { it.untouchedCount }
         val remainingNewAllowance = (dailyGoal - todayCount - totalReviewsDue).coerceAtLeast(0)
         val totalNewAvailableToday = minOf(totalUntouched, remainingNewAllowance)
         val totalReadyToday = totalReviewsDue + totalNewAvailableToday
-        val totalMastered = summaries.sumOf { it.masteredCount }
-        val nextGlobalDue = summaries.mapNotNull { it.nextDueMillis }.minOrNull()
+        val totalMastered = alphabetSummaries.sumOf { it.masteredCount }
+        val nextGlobalDue = alphabetSummaries.mapNotNull { it.nextDueMillis }.minOrNull()
+
+        val vocabReviewsDue = vocabSummaries.sumOf { it.reviewsDueCount }
+        val vocabUntouched = vocabSummaries.sumOf { it.untouchedCount }
+        val vocabNewAllowance = (dailyGoal - vocabReviewsDue).coerceAtLeast(0)
+        val vocabNewAvailableToday = minOf(vocabUntouched, vocabNewAllowance)
+        val vocabReadyToday = vocabReviewsDue + vocabNewAvailableToday
+        val vocabMastered = vocabSummaries.sumOf { it.masteredCount }
+        val vocabNextDue = vocabSummaries.mapNotNull { it.nextDueMillis }.minOrNull()
 
         HangulUiState(
             prefs = prefs,
             progressMap = progressMap,
-            deckSummaries = summaries,
+            deckSummaries = alphabetSummaries,
             totalReviewsDue = totalReviewsDue,
             totalNewAvailableToday = totalNewAvailableToday,
             totalDueNow = totalReadyToday,
             totalMastered = totalMastered,
-            totalCards = HangulCatalog.allCards.size,
+            totalCards = HangulCatalog.alphabetCards.size,
             nextGlobalDueMillis = nextGlobalDue,
+            vocabDeckSummaries = vocabSummaries,
+            vocabReviewsDue = vocabReviewsDue,
+            vocabNewAvailableToday = vocabNewAvailableToday,
+            vocabReadyToday = vocabReadyToday,
+            vocabMastered = vocabMastered,
+            vocabTotalCards = HangulCatalog.numbersAndPhrasesCards.size,
+            vocabNextDueMillis = vocabNextDue,
             todayReviews = todayCount,
             rank = CalligraphyRank.forXp(prefs.totalXp),
             nowMillis = now,
@@ -191,7 +241,9 @@ class HangulViewModel(
             selectedBrushCardId = brushId,
             syncBanner = syncState,
             ttsAvailable = ttsReady,
-            ttsStatusNote = ttsNote
+            ttsStatusNote = ttsNote,
+            ttsAudioNotice = audioNotice,
+            selectedVoiceProfile = voiceProfile
         )
     }.stateIn(
         scope = viewModelScope,
@@ -199,10 +251,18 @@ class HangulViewModel(
         initialValue = HangulUiState()
     )
 
-    fun startReviewSession(deck: HangulDeck? = null, practiceAhead: Boolean = false) {
+    fun startReviewSession(
+        deck: HangulDeck? = null,
+        category: DeckCategory = deck?.category ?: DeckCategory.ALPHABET,
+        practiceAhead: Boolean = false
+    ) {
         val state = uiState.value
         val now = System.currentTimeMillis()
-        val pool = if (deck != null) HangulCatalog.cardsForDeck(deck) else HangulCatalog.allCards
+        val pool = if (deck != null) {
+            HangulCatalog.cardsForDeck(deck)
+        } else {
+            HangulCatalog.cardsForCategory(category)
+        }
         val dailyGoal = state.prefs.srsConfig.dailyReviewGoal
 
         val reviewsDue = pool.filter { card ->
@@ -216,6 +276,8 @@ class HangulViewModel(
 
         val remainingNewBudget = if (practiceAhead) {
             dailyGoal
+        } else if (category == DeckCategory.NUMBERS_AND_PHRASES) {
+            (dailyGoal - reviewsDue.size).coerceAtLeast(0)
         } else {
             (dailyGoal - state.todayReviews - reviewsDue.size).coerceAtLeast(0)
         }
@@ -235,6 +297,7 @@ class HangulViewModel(
         reviewSessionFlow.value = ReviewSessionState(
             active = true,
             deckFilter = deck,
+            categoryFilter = category,
             practiceAhead = practiceAhead || scheduledQueue.isEmpty(),
             queue = sortedQueue,
             currentIndex = 0,
@@ -315,6 +378,19 @@ class HangulViewModel(
         pronouncer.speak(text, slow = slow)
     }
 
+    fun selectKoreanVoiceProfile(profile: KoreanVoiceProfile) {
+        pronouncer.selectProfile(profile, preview = true)
+        viewModelScope.launch { repository.setPreferredVoiceId(profile.key) }
+    }
+
+    fun testKoreanVoice() {
+        pronouncer.speak("안녕하세요. 한글 연습을 시작해 볼까요?", slow = false)
+    }
+
+    fun refreshAudio() {
+        pronouncer.refreshIfNeeded()
+    }
+
     fun selectBrushCard(cardId: String) {
         selectedBrushCardFlow.value = cardId
     }
@@ -385,16 +461,15 @@ class HangulViewModel(
     }
 
     private data class Quadruple<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
-    private data class Quintuple<A, B, C, D, E>(val a: A, val b: B, val c: C, val d: D, val e: E)
 
     companion object {
         fun factory(
             repository: HangulRepository,
-            pronouncer: KoreanPronouncer
+            pronouncerProvider: () -> KoreanPronouncer
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return HangulViewModel(repository, pronouncer) as T
+                return HangulViewModel(repository, pronouncerProvider()) as T
             }
         }
     }

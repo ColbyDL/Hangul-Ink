@@ -28,7 +28,8 @@ data class UserProfilePrefs(
     val githubToken: String = "",
     val githubGistId: String = "",
     val githubGistUrl: String = "",
-    val lastSyncedAtMillis: Long = 0L
+    val lastSyncedAtMillis: Long = 0L,
+    val preferredVoiceId: String = ""
 )
 
 class UserPreferencesStore(private val context: Context) {
@@ -52,6 +53,7 @@ class UserPreferencesStore(private val context: Context) {
         val GITHUB_GIST_ID = stringPreferencesKey("github_gist_id")
         val GITHUB_GIST_URL = stringPreferencesKey("github_gist_url")
         val LAST_SYNCED_MILLIS = longPreferencesKey("last_synced_millis")
+        val PREFERRED_VOICE_ID = stringPreferencesKey("preferred_voice_id")
     }
 
     val prefsFlow: Flow<UserProfilePrefs> = context.dataStore.data.map { p ->
@@ -73,7 +75,8 @@ class UserPreferencesStore(private val context: Context) {
             githubToken = p[Keys.GITHUB_TOKEN] ?: "",
             githubGistId = p[Keys.GITHUB_GIST_ID] ?: "",
             githubGistUrl = p[Keys.GITHUB_GIST_URL] ?: "",
-            lastSyncedAtMillis = p[Keys.LAST_SYNCED_MILLIS] ?: 0L
+            lastSyncedAtMillis = p[Keys.LAST_SYNCED_MILLIS] ?: 0L,
+            preferredVoiceId = p[Keys.PREFERRED_VOICE_ID] ?: ""
         )
     }
 
@@ -81,6 +84,10 @@ class UserPreferencesStore(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.key }
+    }
+
+    suspend fun setPreferredVoiceId(voiceId: String) {
+        context.dataStore.edit { it[Keys.PREFERRED_VOICE_ID] = voiceId }
     }
 
     suspend fun updateSrsConfig(config: SrsConfig) {
