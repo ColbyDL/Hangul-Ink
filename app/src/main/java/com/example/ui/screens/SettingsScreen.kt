@@ -24,7 +24,6 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Face
@@ -59,11 +58,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -98,7 +95,6 @@ fun SettingsScreen(
 ) {
     val config = uiState.prefs.srsConfig
     val hangulColors = LocalHangulColors.current
-    val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
 
@@ -106,7 +102,6 @@ fun SettingsScreen(
     var gistIdInput by remember(uiState.prefs.githubGistId) { mutableStateOf(uiState.prefs.githubGistId) }
     var showToken by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
-    var copiedScriptBanner by remember { mutableStateOf(false) }
 
     val previewIntervals = remember(config) {
         HourlySrsScheduler.previewIntervals(CardSrsState("preview"), config)
@@ -327,7 +322,15 @@ fun SettingsScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "Only needed if sound isn't playing or you want extra offline Korean voices — Download KO installs Android's Korean voice pack.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(2.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -708,57 +711,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 4. GITHUB PORTFOLIO PUBLISH SCRIPT CARD
-            SettingsSectionCard(title = "GitHub Portfolio Repository") {
-                Text(
-                    text = "Publish the complete Hangul Ink Android codebase to your GitHub portfolio using the included script (scripts/push_to_github.sh) or AI Studio's Push to GitHub option.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                val scriptCommand = "chmod +x scripts/push_to_github.sh && ./scripts/push_to_github.sh hangul-ink --public"
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = scriptCommand,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(
-                            onClick = {
-                                clipboard.setText(AnnotatedString(scriptCommand))
-                                copiedScriptBanner = true
-                            },
-                            modifier = Modifier.testTag("copy_github_script_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ContentCopy,
-                                contentDescription = "Copy GitHub push command",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-                if (copiedScriptBanner) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Copied command to clipboard.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            // 5. RESET LOCAL PROGRESS
+            // 4. RESET LOCAL PROGRESS
             OutlinedButton(
                 onClick = { showResetConfirm = true },
                 shape = RoundedCornerShape(14.dp),
