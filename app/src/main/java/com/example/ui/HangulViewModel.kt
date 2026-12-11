@@ -30,13 +30,14 @@ import kotlinx.coroutines.launch
 data class DeckSummary(
     val deck: HangulDeck,
     val totalCards: Int,
-    val dueNowCount: Int,
+    val reviewsDueCount: Int,
     val untouchedCount: Int,
     val needsWorkCount: Int,
     val learningCount: Int,
     val masteredCount: Int,
     val nextDueMillis: Long?
 ) {
+    val dueNowCount: Int get() = reviewsDueCount
     val masteryFraction: Float
         get() = if (totalCards == 0) 0f else (masteredCount + learningCount * 0.45f) / totalCards.toFloat()
 }
@@ -70,6 +71,8 @@ data class HangulUiState(
     val prefs: UserProfilePrefs = UserProfilePrefs(),
     val progressMap: Map<String, CardSrsState> = emptyMap(),
     val deckSummaries: List<DeckSummary> = emptyList(),
+    val totalReviewsDue: Int = 0,
+    val totalNewAvailableToday: Int = 0,
     val totalDueNow: Int = 0,
     val totalMastered: Int = 0,
     val totalCards: Int = HangulCatalog.allCards.size,
@@ -126,7 +129,7 @@ class HangulViewModel(
 
         val summaries = HangulDeck.entries.map { deck ->
             val cards = HangulCatalog.cardsForDeck(deck)
-            var due = 0
+            var reviewsDue = 0
             var untouchedC = 0
             var needsWorkC = 0
             var learningC = 0
@@ -135,10 +138,10 @@ class HangulViewModel(
 
             for (card in cards) {
                 val st = progressMap[card.id] ?: CardSrsState(card.id)
-                if (st.isDue(now)) {
-                    due++
-                } else {
-                    if (earliestFuture == null || st.nextReviewAtMillis < earliestFuture) {
+                if (st.totalReviews > 0) {
+                    if (st.nextReviewAtMillis <= now) {
+                        reviewsDue++
+                    } else if (earliestFuture == null || st.nextReviewAtMillis < earliestFuture) {
                         earliestFuture = st.nextReviewAtMillis
                     }
                 }
@@ -153,7 +156,7 @@ class HangulViewModel(
             DeckSummary(
                 deck = deck,
                 totalCards = cards.size,
-                dueNowCount = due,
+                reviewsDueCount = reviewsDue,
                 untouchedCount = untouchedC,
                 needsWorkCount = needsWorkC,
                 learningCount = learningC,
@@ -162,7 +165,12 @@ class HangulViewModel(
             )
         }
 
-        val totalDue = summaries.sumOf { it.dueNowCount }
+        val totalReviewsDue = summaries.sumOf { it.reviewsDueCount }
+        val totalUntouched = summaries.sumOf { it.untouchedCount }
+        val dailyGoal = prefs.srsConfig.dailyReviewGoal
+        val remainingNewAllowance = (dailyGoal - todayCount - totalReviewsDue).coerceAtLeast(0)
+        val totalNewAvailableToday = minOf(totalUntouched, remainingNewAllowance)
+        val totalReadyToday = totalReviewsDue + totalNewAvailableToday
         val totalMastered = summaries.sumOf { it.masteredCount }
         val nextGlobalDue = summaries.mapNotNull { it.nextDueMillis }.minOrNull()
 
@@ -170,7 +178,9 @@ class HangulViewModel(
             prefs = prefs,
             progressMap = progressMap,
             deckSummaries = summaries,
-            totalDueNow = totalDue,
+            totalReviewsDue = totalReviewsDue,
+            totalNewAvailableToday = totalNewAvailableToday,
+            totalDueNow = totalReadyToday,
             totalMastered = totalMastered,
             totalCards = HangulCatalog.allCards.size,
             nextGlobalDueMillis = nextGlobalDue,
@@ -193,29 +203,39 @@ class HangulViewModel(
         val state = uiState.value
         val now = System.currentTimeMillis()
         val pool = if (deck != null) HangulCatalog.cardsForDeck(deck) else HangulCatalog.allCards
+        val dailyGoal = state.prefs.srsConfig.dailyReviewGoal
 
-        val dueCards = pool.filter { card ->
+        val reviewsDue = pool.filter { card ->
             val progress = state.progressMap[card.id] ?: CardSrsState(card.id)
-            progress.isDue(now)
+            progress.totalReviews > 0 && progress.nextReviewAtMillis <= now
+        }.sortedBy { state.progressMap[it.id]?.nextReviewAtMillis ?: 0L }
+
+        val untouchedCards = pool.filter { card ->
+            (state.progressMap[card.id]?.totalReviews ?: 0) == 0
         }
 
-        // Prioritize overdue review cards first, then introduce up to 12 new cards per session
-        val sortedQueue = if (dueCards.isNotEmpty() && !practiceAhead) {
-            val reviewsDue = dueCards.filter { (state.progressMap[it.id]?.totalReviews ?: 0) > 0 }
-                .sortedBy { state.progressMap[it.id]?.nextReviewAtMillis ?: 0L }
-            val newCards = dueCards.filter { (state.progressMap[it.id]?.totalReviews ?: 0) == 0 }
-                .take(12)
-            (reviewsDue + newCards).take(25)
+        val remainingNewBudget = if (practiceAhead) {
+            dailyGoal
         } else {
-            // Practice ahead: pick cards with soonest review or lowest ease
+            (dailyGoal - state.todayReviews - reviewsDue.size).coerceAtLeast(0)
+        }
+
+        val scheduledQueue = reviewsDue + untouchedCards.take(remainingNewBudget)
+
+        val sortedQueue = if (scheduledQueue.isNotEmpty() && !practiceAhead) {
+            scheduledQueue
+        } else if (untouchedCards.isNotEmpty() && practiceAhead) {
+            (reviewsDue + untouchedCards).take(dailyGoal)
+        } else {
+            // Practice ahead across already-scheduled cards (soonest due first)
             pool.sortedBy { state.progressMap[it.id]?.nextReviewAtMillis ?: Long.MAX_VALUE }
-                .take(15)
+                .take(dailyGoal.coerceAtMost(20))
         }
 
         reviewSessionFlow.value = ReviewSessionState(
             active = true,
             deckFilter = deck,
-            practiceAhead = practiceAhead || dueCards.isEmpty(),
+            practiceAhead = practiceAhead || scheduledQueue.isEmpty(),
             queue = sortedQueue,
             currentIndex = 0,
             isRevealed = false,

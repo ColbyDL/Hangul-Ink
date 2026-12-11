@@ -84,6 +84,10 @@ fun StudyHomeScreen(
             item(key = "quick_study_card") {
                 QuickStudySessionCard(
                     totalDueNow = uiState.totalDueNow,
+                    totalReviewsDue = uiState.totalReviewsDue,
+                    totalNewAvailableToday = uiState.totalNewAvailableToday,
+                    todayReviews = uiState.todayReviews,
+                    dailyGoal = uiState.prefs.srsConfig.dailyReviewGoal,
                     totalMastered = uiState.totalMastered,
                     totalCards = uiState.totalCards,
                     baseIntervalText = baseIntervalText,
@@ -119,7 +123,11 @@ fun StudyHomeScreen(
                 DeckSummaryCard(
                     summary = summary,
                     nowMillis = uiState.nowMillis,
-                    onClick = { onStartDeckReview(summary.deck, summary.dueNowCount == 0) }
+                    onClick = {
+                        val hasScheduled = summary.reviewsDueCount > 0 ||
+                            (summary.untouchedCount > 0 && uiState.totalNewAvailableToday > 0)
+                        onStartDeckReview(summary.deck, !hasScheduled)
+                    }
                 )
             }
 
@@ -133,6 +141,10 @@ fun StudyHomeScreen(
 @Composable
 private fun QuickStudySessionCard(
     totalDueNow: Int,
+    totalReviewsDue: Int,
+    totalNewAvailableToday: Int,
+    todayReviews: Int,
+    dailyGoal: Int,
     totalMastered: Int,
     totalCards: Int,
     baseIntervalText: String,
@@ -157,13 +169,19 @@ private fun QuickStudySessionCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (totalDueNow > 0) "$totalDueNow Cards Ready" else "Queue Cleared",
+                        text = if (totalDueNow > 0) {
+                            "$totalDueNow Cards Ready"
+                        } else if (todayReviews >= dailyGoal) {
+                            "Daily Goal Met ($todayReviews/$dailyGoal)"
+                        } else {
+                            "Queue Cleared"
+                        },
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     val subtitle = if (totalDueNow > 0) {
-                        "Anki-style recall with animated strokes & audio"
+                        "$totalReviewsDue due · $totalNewAvailableToday new today (goal: $dailyGoal)"
                     } else if (nextDueMillis != null) {
                         "Next hourly review ${HourlySrsScheduler.formatCountdown(nextDueMillis - nowMillis)}"
                     } else {
@@ -225,7 +243,7 @@ private fun QuickStudySessionCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (totalDueNow > 0) "Start SRS Review" else "Practice Ahead",
+                        text = if (totalDueNow > 0) "Start SRS Review" else "Study Extra Cards",
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
@@ -259,7 +277,8 @@ private fun DeckSummaryCard(
     nowMillis: Long,
     onClick: () -> Unit
 ) {
-    val hasDue = summary.dueNowCount > 0
+    val hasReviewsDue = summary.reviewsDueCount > 0
+    val hasNew = summary.untouchedCount > 0
     val colors = LocalHangulColors.current
 
     Card(
@@ -268,8 +287,10 @@ private fun DeckSummaryCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
             width = 1.dp,
-            color = if (hasDue) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+            color = if (hasReviewsDue) {
+                colors.sealRed.copy(alpha = 0.4f)
+            } else if (hasNew) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
             } else {
                 MaterialTheme.colorScheme.outlineVariant
             }
@@ -314,26 +335,38 @@ private fun DeckSummaryCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
 
+                    val (badgeBg, badgeFg, badgeText) = when {
+                        hasReviewsDue -> Triple(
+                            colors.sealRed.copy(alpha = 0.14f),
+                            colors.sealRed,
+                            "${summary.reviewsDueCount} due"
+                        )
+                        hasNew -> Triple(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                            MaterialTheme.colorScheme.onPrimaryContainer,
+                            "${summary.untouchedCount} new"
+                        )
+                        summary.nextDueMillis != null -> Triple(
+                            MaterialTheme.colorScheme.surfaceVariant,
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                            HourlySrsScheduler.formatCountdown(summary.nextDueMillis - nowMillis)
+                        )
+                        else -> Triple(
+                            MaterialTheme.colorScheme.surfaceVariant,
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                            "Done"
+                        )
+                    }
+
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = if (hasDue) {
-                            colors.sealRed.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        }
+                        color = badgeBg
                     ) {
-                        val badgeText = if (hasDue) {
-                            "${summary.dueNowCount} due"
-                        } else if (summary.nextDueMillis != null) {
-                            HourlySrsScheduler.formatCountdown(summary.nextDueMillis - nowMillis)
-                        } else {
-                            "Done"
-                        }
                         Text(
                             text = badgeText,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (hasDue) colors.sealRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = badgeFg,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
