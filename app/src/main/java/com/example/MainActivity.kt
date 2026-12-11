@@ -1,0 +1,243 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.audio.KoreanPronouncer
+import com.example.data.local.HangulDatabase
+import com.example.data.preferences.UserPreferencesStore
+import com.example.data.repository.HangulRepository
+import com.example.data.sync.GitHubGistSyncService
+import com.example.ui.HangulViewModel
+import com.example.ui.screens.BrushStudioScreen
+import com.example.ui.screens.ChartLibraryScreen
+import com.example.ui.screens.ReviewSessionScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.StudyHomeScreen
+import com.example.ui.theme.HangulInkTheme
+
+private enum class AppDestination(
+    val route: String,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+) {
+    STUDY("study", "Study", Icons.Filled.School, Icons.Outlined.School),
+    CHART("chart", "Chart", Icons.Filled.GridView, Icons.Outlined.GridView),
+    BRUSH("brush", "Brush", Icons.Filled.Brush, Icons.Outlined.Brush),
+    SETTINGS("settings", "Settings", Icons.Filled.Tune, Icons.Outlined.Tune)
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        val db = HangulDatabase.getInstance(applicationContext)
+        val prefs = UserPreferencesStore(applicationContext)
+        val syncService = GitHubGistSyncService()
+        val repository = HangulRepository(db.hangulDao(), prefs, syncService)
+        val pronouncer = KoreanPronouncer(applicationContext)
+
+        setContent {
+            val viewModel: HangulViewModel = viewModel(
+                factory = HangulViewModel.factory(repository, pronouncer)
+            )
+            HangulInkApp(viewModel = viewModel)
+        }
+    }
+}
+
+@Composable
+private fun HangulInkApp(viewModel: HangulViewModel) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var currentDestination by rememberSaveable { mutableStateOf(AppDestination.STUDY) }
+
+    HangulInkTheme(themeMode = uiState.prefs.themeMode) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            if (uiState.reviewSession.active) {
+                val intervalPreviews = remember(
+                    uiState.reviewSession.currentCard?.id,
+                    uiState.prefs.srsConfig,
+                    uiState.progressMap
+                ) {
+                    viewModel.previewRatingsForCurrentCard()
+                }
+                ReviewSessionScreen(
+                    session = uiState.reviewSession,
+                    intervalPreviews = intervalPreviews,
+                    showStrokeByDefault = uiState.prefs.srsConfig.showStrokeOnReveal,
+                    ttsAvailable = uiState.ttsAvailable,
+                    onReveal = viewModel::revealCard,
+                    onToggleHint = viewModel::toggleHint,
+                    onRate = viewModel::rateCurrentCard,
+                    onSpeak = viewModel::speak,
+                    onRestartPractice = {
+                        viewModel.startReviewSession(
+                            deck = uiState.reviewSession.deckFilter,
+                            practiceAhead = true
+                        )
+                    },
+                    onExit = viewModel::exitReviewSession
+                )
+            } else {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val useNavRail = maxWidth >= 600.dp
+
+                    if (useNavRail) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.safeDrawing)
+                        ) {
+                            NavigationRail(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            ) {
+                                AppDestination.entries.forEach { dest ->
+                                    val selected = dest == currentDestination
+                                    NavigationRailItem(
+                                        selected = selected,
+                                        onClick = { currentDestination = dest },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                contentDescription = dest.label
+                                            )
+                                        },
+                                        label = { Text(dest.label) },
+                                        modifier = Modifier.testTag("nav_${dest.route}")
+                                    )
+                                }
+                            }
+
+                            MainTabContent(
+                                destination = currentDestination,
+                                viewModel = viewModel,
+                                onNavigateTo = { currentDestination = it },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        Scaffold(
+                            containerColor = MaterialTheme.colorScheme.background,
+                            contentWindowInsets = WindowInsets.safeDrawing,
+                            bottomBar = {
+                                NavigationBar(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                ) {
+                                    AppDestination.entries.forEach { dest ->
+                                        val selected = dest == currentDestination
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = { currentDestination = dest },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                    contentDescription = dest.label
+                                                )
+                                            },
+                                            label = { Text(dest.label) },
+                                            modifier = Modifier.testTag("nav_${dest.route}")
+                                        )
+                                    }
+                                }
+                            }
+                        ) { innerPadding ->
+                            MainTabContent(
+                                destination = currentDestination,
+                                viewModel = viewModel,
+                                onNavigateTo = { currentDestination = it },
+                                modifier = Modifier.padding(innerPadding)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainTabContent(
+    destination: AppDestination,
+    viewModel: HangulViewModel,
+    onNavigateTo: (AppDestination) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    when (destination) {
+        AppDestination.STUDY -> StudyHomeScreen(
+            uiState = uiState,
+            onStartReviewAll = { ahead -> viewModel.startReviewSession(deck = null, practiceAhead = ahead) },
+            onStartDeckReview = { deck, ahead -> viewModel.startReviewSession(deck = deck, practiceAhead = ahead) },
+            onOpenSrsSettings = { onNavigateTo(AppDestination.SETTINGS) },
+            modifier = modifier
+        )
+        AppDestination.CHART -> ChartLibraryScreen(
+            uiState = uiState,
+            onSpeak = viewModel::speak,
+            onPracticeInBrush = { cardId ->
+                viewModel.selectBrushCard(cardId)
+                onNavigateTo(AppDestination.BRUSH)
+            },
+            modifier = modifier
+        )
+        AppDestination.BRUSH -> BrushStudioScreen(
+            uiState = uiState,
+            onSelectCard = viewModel::selectBrushCard,
+            onSpeak = viewModel::speak,
+            modifier = modifier
+        )
+        AppDestination.SETTINGS -> SettingsScreen(
+            uiState = uiState,
+            onSetThemeMode = viewModel::setThemeMode,
+            onUpdateSrsConfig = viewModel::updateSrsConfig,
+            onPushGitHub = viewModel::pushBackupToGitHub,
+            onPullGitHub = viewModel::pullBackupFromGitHub,
+            onResetProgress = viewModel::resetAllProgress,
+            modifier = modifier
+        )
+    }
+}

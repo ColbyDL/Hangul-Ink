@@ -1,0 +1,6 @@
+{
+  "name": "Hangul Ink",
+  "description": "Gamified Hangul spaced-repetition trainer with customizable hourly intervals, animated stroke order, finger tracing, Korean audio, and GitHub Gist progress sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
