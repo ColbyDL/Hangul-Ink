@@ -68,16 +68,22 @@ import com.example.audio.KoreanPronouncer
 import com.example.domain.model.DeckCategory
 import com.example.domain.model.HangulCardContent
 import com.example.domain.model.ReviewRating
+import com.example.domain.srs.HourlySrsScheduler
 import com.example.ui.ReviewSessionState
 import com.example.ui.components.AnimatedStrokeCanvas
 import com.example.ui.components.FingerTracingCanvas
 import com.example.ui.theme.LocalHangulColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun ReviewSessionScreen(
     session: ReviewSessionState,
     intervalPreviews: Map<ReviewRating, String>,
     showStrokeByDefault: Boolean,
+    studyRemindersEnabled: Boolean = true,
+    nowMillis: Long = System.currentTimeMillis(),
     ttsAvailable: Boolean,
     ttsAudioNotice: String? = null,
     onReveal: () -> Unit,
@@ -202,6 +208,9 @@ fun ReviewSessionScreen(
                 reviewed = session.sessionReviewed,
                 correct = session.sessionCorrect,
                 xpEarned = session.sessionXpEarned,
+                nextSessionDueAtMillis = session.nextSessionDueAtMillis,
+                nowMillis = nowMillis,
+                studyRemindersEnabled = studyRemindersEnabled,
                 onPracticeAgain = onRestartPractice,
                 onFinish = onExit,
                 modifier = Modifier
@@ -866,12 +875,29 @@ private fun SessionSummaryCard(
     reviewed: Int,
     correct: Int,
     xpEarned: Int,
+    nextSessionDueAtMillis: Long?,
+    nowMillis: Long,
+    studyRemindersEnabled: Boolean,
     onPracticeAgain: () -> Unit,
     onFinish: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val sealRed = LocalHangulColors.current.sealRed
     val accuracy = if (reviewed > 0) ((correct * 100) / reviewed) else 100
+    val nextTimeLabel = remember(nextSessionDueAtMillis, nowMillis, studyRemindersEnabled) {
+        if (nextSessionDueAtMillis != null && nextSessionDueAtMillis > nowMillis) {
+            val countdown = HourlySrsScheduler.formatCountdown(nextSessionDueAtMillis - nowMillis)
+            val clockTime = SimpleDateFormat("h:mm a", Locale.getDefault())
+                .format(Date(nextSessionDueAtMillis))
+            if (studyRemindersEnabled) {
+                "Next session $countdown (around $clockTime) — reminder set!"
+            } else {
+                "Next session $countdown (around $clockTime)."
+            }
+        } else {
+            "Your spaced-repetition intervals have been updated."
+        }
+    }
 
     Column(
         modifier = modifier,
@@ -903,7 +929,7 @@ private fun SessionSummaryCard(
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Your hourly SRS intervals have been updated.",
+            text = nextTimeLabel,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center

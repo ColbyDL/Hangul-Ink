@@ -1,10 +1,14 @@
 package com.example
 
+import android.Manifest
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -34,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -54,6 +60,7 @@ import com.example.data.preferences.UserPreferencesStore
 import com.example.data.repository.HangulRepository
 import com.example.data.sync.GitHubGistSyncService
 import com.example.domain.model.DeckCategory
+import com.example.notifications.StudyReminderScheduler
 import com.example.ui.HangulViewModel
 import com.example.ui.screens.BrushStudioScreen
 import com.example.ui.screens.ChartLibraryScreen
@@ -89,10 +96,15 @@ class MainActivity : ComponentActivity() {
         val prefs = UserPreferencesStore(appCtx)
         val syncService = GitHubGistSyncService()
         val repository = HangulRepository(db.hangulDao(), prefs, syncService)
+        val reminderScheduler = StudyReminderScheduler(appCtx)
 
         setContent {
             val viewModel: HangulViewModel = viewModel(
-                factory = HangulViewModel.factory(repository) { KoreanPronouncer(appCtx) }
+                factory = HangulViewModel.factory(
+                    repository = repository,
+                    pronouncerProvider = { KoreanPronouncer(appCtx) },
+                    reminderScheduler = reminderScheduler
+                )
             )
             HangulInkApp(viewModel = viewModel)
         }
@@ -104,6 +116,36 @@ private fun HangulInkApp(viewModel: HangulViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var currentDestination by rememberSaveable { mutableStateOf(AppDestination.STUDY) }
     val lifecycleOwner = LocalLifecycleOwner.current
+    val context = LocalContext.current
+    var askedNotificationPermission by rememberSaveable { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        // Refresh clock/state so Settings permission status updates cleanly
+        viewModel.refreshClock()
+    }
+
+    val requestNotificationPermissionIfNeeded: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !StudyReminderScheduler.hasNotificationPermission(context)
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // Request notification permission politely when the user finishes their first session
+    LaunchedEffect(uiState.reviewSession.isComplete, uiState.prefs.srsConfig.studyRemindersEnabled) {
+        if (uiState.reviewSession.isComplete &&
+            uiState.prefs.srsConfig.studyRemindersEnabled &&
+            !askedNotificationPermission &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !StudyReminderScheduler.hasNotificationPermission(context)
+        ) {
+            askedNotificationPermission = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
@@ -132,6 +174,8 @@ private fun HangulInkApp(viewModel: HangulViewModel) {
                     session = uiState.reviewSession,
                     intervalPreviews = intervalPreviews,
                     showStrokeByDefault = uiState.prefs.srsConfig.showStrokeOnReveal,
+                    studyRemindersEnabled = uiState.prefs.srsConfig.studyRemindersEnabled,
+                    nowMillis = uiState.nowMillis,
                     ttsAvailable = uiState.ttsAvailable,
                     ttsAudioNotice = uiState.ttsAudioNotice,
                     onReveal = viewModel::revealCard,
@@ -181,6 +225,7 @@ private fun HangulInkApp(viewModel: HangulViewModel) {
                                 destination = currentDestination,
                                 viewModel = viewModel,
                                 onNavigateTo = { currentDestination = it },
+                                onRequestNotificationPermission = requestNotificationPermissionIfNeeded,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -214,6 +259,7 @@ private fun HangulInkApp(viewModel: HangulViewModel) {
                                 destination = currentDestination,
                                 viewModel = viewModel,
                                 onNavigateTo = { currentDestination = it },
+                                onRequestNotificationPermission = requestNotificationPermissionIfNeeded,
                                 modifier = Modifier.padding(innerPadding)
                             )
                         }
@@ -229,6 +275,7 @@ private fun MainTabContent(
     destination: AppDestination,
     viewModel: HangulViewModel,
     onNavigateTo: (AppDestination) -> Unit,
+    onRequestNotificationPermission: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -283,6 +330,7 @@ private fun MainTabContent(
             uiState = uiState,
             onSetThemeMode = viewModel::setThemeMode,
             onUpdateSrsConfig = viewModel::updateSrsConfig,
+            onRequestNotificationPermission = onRequestNotificationPermission,
             onSelectVoiceProfile = viewModel::selectKoreanVoiceProfile,
             onTestKoreanVoice = viewModel::testKoreanVoice,
             onPushGitHub = viewModel::pushBackupToGitHub,

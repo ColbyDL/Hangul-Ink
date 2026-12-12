@@ -10,6 +10,7 @@ import com.example.data.sync.CardBackupItem
 import com.example.data.sync.GitHubGistSyncService
 import com.example.data.sync.GitHubSyncOutcome
 import com.example.data.sync.HangulBackupPayload
+import com.example.domain.model.DeckCategory
 import com.example.domain.model.ReviewRating
 import com.example.domain.srs.CardSrsState
 import com.example.domain.srs.HourlySrsScheduler
@@ -46,6 +47,7 @@ class HangulRepository(
     ): Pair<CardSrsState, Int> {
         val prefs = prefsStore.getSnapshot()
         val now = System.currentTimeMillis()
+        val wasBrandNew = currentState.totalReviews == 0
         val nextState = HourlySrsScheduler.schedule(
             current = currentState,
             rating = rating,
@@ -53,6 +55,15 @@ class HangulRepository(
             nowMillis = now
         )
         dao.upsertProgress(CardProgressEntity.fromDomain(nextState))
+
+        if (wasBrandNew) {
+            val category = HangulCatalog.byId[cardId]?.deck?.category ?: DeckCategory.ALPHABET
+            prefsStore.recordNewCardIntroduced(
+                category = category,
+                newCardFrequencyMinutes = prefs.srsConfig.newCardFrequencyMinutes,
+                nowMillis = now
+            )
+        }
 
         val comboBonus = if (rating != ReviewRating.AGAIN) (comboCount.coerceAtMost(5) * 2) else 0
         val earnedXp = rating.xpReward + comboBonus
@@ -67,6 +78,51 @@ class HangulRepository(
         prefsStore.recordXpAndStreak(earnedXp, currentEpochDay())
         return nextState to earnedXp
     }
+
+    /**
+     * Anchors the timers of cards completed in this session (and the new-card batch window if
+     * new cards were studied) to [completedAtMillis], so finishing a session starts the countdown
+     * cleanly at the exact configured study/new-card interval without mid-session drift.
+     */
+    suspend fun finalizeSessionCompletion(
+        sessionCardIds: Set<String>,
+        hadNewCards: Boolean,
+        category: DeckCategory,
+        completedAtMillis: Long
+    ) {
+        if (sessionCardIds.isNotEmpty()) {
+            val allProgress = dao.getAllProgressSnapshot()
+            val anchored = allProgress.mapNotNull { entity ->
+                if (entity.cardId in sessionCardIds && entity.repetitions > 0 && entity.intervalMinutes > 0.0) {
+                    val anchoredDue = completedAtMillis + (entity.intervalMinutes * 60_000.0).toLong()
+                    entity.copy(
+                        nextReviewAtMillis = anchoredDue,
+                        lastReviewedAtMillis = completedAtMillis
+                    )
+                } else {
+                    null
+                }
+            }
+            if (anchored.isNotEmpty()) {
+                dao.upsertAllProgress(anchored)
+            }
+        }
+        if (hadNewCards) {
+            prefsStore.anchorNewCardWindowStart(category, completedAtMillis)
+        }
+    }
+
+    suspend fun getProgressSnapshot(): Map<String, CardSrsState> {
+        val stored = dao.getAllProgressSnapshot().associate { it.cardId to it.toDomain() }
+        return HangulCatalog.allCards.associate { card ->
+            card.id to (stored[card.id] ?: CardSrsState(cardId = card.id))
+        }
+    }
+
+    suspend fun getPrefsSnapshot(): UserProfilePrefs = prefsStore.getSnapshot()
+
+    suspend fun setNextReminderAtMillis(triggerAtMillis: Long) =
+        prefsStore.setNextReminderAtMillis(triggerAtMillis)
 
     suspend fun setThemeMode(mode: ThemeMode) = prefsStore.setThemeMode(mode)
 
@@ -90,7 +146,9 @@ class HangulRepository(
             againDelayMinutes = prefs.srsConfig.againDelayMinutes,
             easyMultiplier = prefs.srsConfig.easyMultiplier,
             maxIntervalHours = prefs.srsConfig.maxIntervalHours,
-            dailyReviewGoal = prefs.srsConfig.dailyReviewGoal,
+            dailyReviewGoal = HourlySrsScheduler.computeDynamicDailyGoal(prefs.srsConfig),
+            newCardsPerBatch = prefs.srsConfig.newCardsPerBatch,
+            newCardFrequencyMinutes = prefs.srsConfig.newCardFrequencyMinutes,
             cards = progressList.map {
                 CardBackupItem(
                     cardId = it.cardId,
@@ -152,6 +210,8 @@ class HangulRepository(
                     againDelayMinutes = payload.againDelayMinutes,
                     easyMultiplier = payload.easyMultiplier,
                     maxIntervalHours = payload.maxIntervalHours,
+                    newCardsPerBatch = payload.newCardsPerBatch.coerceIn(5, 20),
+                    newCardFrequencyMinutes = payload.newCardFrequencyMinutes.coerceIn(15, 72 * 60),
                     dailyReviewGoal = payload.dailyReviewGoal
                 )
             )

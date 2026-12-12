@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,12 +34,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.model.HangulDeck
@@ -47,6 +50,9 @@ import com.example.ui.DeckSummary
 import com.example.ui.HangulUiState
 import com.example.ui.components.CeladonHeroBanner
 import com.example.ui.theme.LocalHangulColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun StudyHomeScreen(
@@ -56,9 +62,9 @@ fun StudyHomeScreen(
     onOpenSrsSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val baseIntervalText = HourlySrsScheduler.formatDurationMinutes(
-        uiState.prefs.srsConfig.baseIntervalMinutes.toDouble()
-    )
+    val config = uiState.prefs.srsConfig
+    val studyFreqText = HourlySrsScheduler.formatDurationMinutes(config.baseIntervalMinutes.toDouble())
+    val newFreqText = HourlySrsScheduler.formatDurationMinutes(config.newCardFrequencyMinutes.toDouble())
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -77,7 +83,7 @@ fun StudyHomeScreen(
                     totalXp = uiState.prefs.totalXp,
                     streakDays = uiState.prefs.currentStreak,
                     todayReviews = uiState.todayReviews,
-                    dailyGoal = uiState.prefs.srsConfig.dailyReviewGoal
+                    dailyGoal = uiState.dynamicDailyGoal
                 )
             }
 
@@ -86,12 +92,15 @@ fun StudyHomeScreen(
                     totalDueNow = uiState.totalDueNow,
                     totalReviewsDue = uiState.totalReviewsDue,
                     totalNewAvailableToday = uiState.totalNewAvailableToday,
+                    newCardsPerBatch = config.newCardsPerBatch,
                     todayReviews = uiState.todayReviews,
-                    dailyGoal = uiState.prefs.srsConfig.dailyReviewGoal,
+                    dailyGoal = uiState.dynamicDailyGoal,
                     totalMastered = uiState.totalMastered,
                     totalCards = uiState.totalCards,
-                    baseIntervalText = baseIntervalText,
+                    studyFreqText = studyFreqText,
+                    newFreqText = newFreqText,
                     nextDueMillis = uiState.nextGlobalDueMillis,
+                    nextNewUnlockMillis = uiState.alphabetNextNewUnlockMillis,
                     nowMillis = uiState.nowMillis,
                     onStartReview = onStartReviewAll,
                     onCustomizeInterval = onOpenSrsSettings
@@ -122,6 +131,8 @@ fun StudyHomeScreen(
             items(uiState.deckSummaries, key = { it.deck.id }) { summary ->
                 DeckSummaryCard(
                     summary = summary,
+                    newUnlockedInWindow = uiState.totalNewAvailableToday > 0,
+                    nextNewUnlockMillis = uiState.alphabetNextNewUnlockMillis,
                     nowMillis = uiState.nowMillis,
                     onClick = {
                         val hasScheduled = summary.reviewsDueCount > 0 ||
@@ -143,17 +154,28 @@ private fun QuickStudySessionCard(
     totalDueNow: Int,
     totalReviewsDue: Int,
     totalNewAvailableToday: Int,
+    newCardsPerBatch: Int,
     todayReviews: Int,
     dailyGoal: Int,
     totalMastered: Int,
     totalCards: Int,
-    baseIntervalText: String,
+    studyFreqText: String,
+    newFreqText: String,
     nextDueMillis: Long?,
+    nextNewUnlockMillis: Long?,
     nowMillis: Long,
     onStartReview: (Boolean) -> Unit,
     onCustomizeInterval: () -> Unit
 ) {
     val colors = LocalHangulColors.current
+    val nextClockText = remember(nextDueMillis) {
+        if (nextDueMillis != null) {
+            SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(nextDueMillis))
+        } else {
+            null
+        }
+    }
+
     Card(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
@@ -165,7 +187,7 @@ private fun QuickStudySessionCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Top
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -174,16 +196,23 @@ private fun QuickStudySessionCard(
                         } else if (todayReviews >= dailyGoal) {
                             "Daily Goal Met ($todayReviews/$dailyGoal)"
                         } else {
-                            "Queue Cleared"
+                            "All Caught Up"
                         },
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     val subtitle = if (totalDueNow > 0) {
-                        "$totalReviewsDue due · $totalNewAvailableToday new today (goal: $dailyGoal)"
+                        "$totalReviewsDue due reviews + $totalNewAvailableToday new (batch of $newCardsPerBatch)"
                     } else if (nextDueMillis != null) {
-                        "Next hourly review ${HourlySrsScheduler.formatCountdown(nextDueMillis - nowMillis)}"
+                        val countdown = HourlySrsScheduler.formatCountdown(nextDueMillis - nowMillis)
+                        val atPart = if (nextClockText != null) " ($nextClockText)" else ""
+                        if (nextNewUnlockMillis != null && nextNewUnlockMillis > nextDueMillis + 60_000L) {
+                            val newCd = HourlySrsScheduler.formatCountdown(nextNewUnlockMillis - nowMillis)
+                            "Next review $countdown$atPart · New cards $newCd"
+                        } else {
+                            "Next session $countdown$atPart"
+                        }
                     } else {
                         "All $totalCards Hangul cards scheduled"
                     }
@@ -193,6 +222,8 @@ private fun QuickStudySessionCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Surface(
                     onClick = onCustomizeInterval,
@@ -206,16 +237,22 @@ private fun QuickStudySessionCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Tune,
-                            contentDescription = "Customize SRS interval",
+                            contentDescription = "Customize SRS schedule",
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
+                        val pillLabel = if (studyFreqText == newFreqText) {
+                            studyFreqText
+                        } else {
+                            "$studyFreqText / $newFreqText"
+                        }
                         Text(
-                            text = "Base $baseIntervalText",
+                            text = pillLabel,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1
                         )
                     }
                 }
@@ -231,9 +268,10 @@ private fun QuickStudySessionCard(
                 Button(
                     onClick = { onStartReview(totalDueNow == 0) },
                     shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp)
+                        .heightIn(min = 50.dp)
                         .testTag("start_study_session_button")
                 ) {
                     Icon(
@@ -243,8 +281,10 @@ private fun QuickStudySessionCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (totalDueNow > 0) "Start SRS Review" else "Study Extra Cards",
-                        style = MaterialTheme.typography.labelLarge
+                        text = if (totalDueNow > 0) "Start Session" else "Study Ahead",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -252,8 +292,9 @@ private fun QuickStudySessionCard(
                     FilledTonalButton(
                         onClick = onCustomizeInterval,
                         shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         modifier = Modifier
-                            .height(50.dp)
+                            .heightIn(min = 50.dp)
                             .testTag("shorten_interval_button")
                     ) {
                         Icon(
@@ -263,7 +304,11 @@ private fun QuickStudySessionCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Intervals")
+                        Text(
+                            text = "Schedule",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -274,11 +319,17 @@ private fun QuickStudySessionCard(
 @Composable
 private fun DeckSummaryCard(
     summary: DeckSummary,
+    newUnlockedInWindow: Boolean,
+    nextNewUnlockMillis: Long?,
     nowMillis: Long,
     onClick: () -> Unit
 ) {
     val hasReviewsDue = summary.reviewsDueCount > 0
-    val hasNew = summary.untouchedCount > 0
+    val hasNewReady = summary.untouchedCount > 0 && newUnlockedInWindow
+    val effectiveNextDue = listOfNotNull(
+        summary.nextDueMillis,
+        if (summary.untouchedCount > 0 && !newUnlockedInWindow) nextNewUnlockMillis else null
+    ).minOrNull()
     val colors = LocalHangulColors.current
 
     Card(
@@ -289,7 +340,7 @@ private fun DeckSummaryCard(
             width = 1.dp,
             color = if (hasReviewsDue) {
                 colors.sealRed.copy(alpha = 0.4f)
-            } else if (hasNew) {
+            } else if (hasNewReady) {
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
             } else {
                 MaterialTheme.colorScheme.outlineVariant
@@ -332,8 +383,11 @@ private fun DeckSummaryCard(
                     Text(
                         text = summary.deck.title,
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
                     )
+
+                    Spacer(modifier = Modifier.width(8.dp))
 
                     val (badgeBg, badgeFg, badgeText) = when {
                         hasReviewsDue -> Triple(
@@ -341,15 +395,15 @@ private fun DeckSummaryCard(
                             colors.sealRed,
                             "${summary.reviewsDueCount} due"
                         )
-                        hasNew -> Triple(
+                        hasNewReady -> Triple(
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
                             MaterialTheme.colorScheme.onPrimaryContainer,
                             "${summary.untouchedCount} new"
                         )
-                        summary.nextDueMillis != null -> Triple(
+                        effectiveNextDue != null -> Triple(
                             MaterialTheme.colorScheme.surfaceVariant,
                             MaterialTheme.colorScheme.onSurfaceVariant,
-                            HourlySrsScheduler.formatCountdown(summary.nextDueMillis - nowMillis)
+                            HourlySrsScheduler.formatCountdown(effectiveNextDue - nowMillis)
                         )
                         else -> Triple(
                             MaterialTheme.colorScheme.surfaceVariant,
@@ -367,18 +421,20 @@ private fun DeckSummaryCard(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = badgeFg,
+                            maxLines = 1,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
 
                 Text(
                     text = "${summary.deck.koreanSubtitle} · ${summary.deck.description}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -413,3 +469,4 @@ private fun DeckSummaryCard(
         }
     }
 }
+

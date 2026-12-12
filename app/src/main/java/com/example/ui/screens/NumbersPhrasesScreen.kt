@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -70,6 +71,9 @@ import com.example.ui.DeckSummary
 import com.example.ui.HangulUiState
 import com.example.ui.components.MasteryChip
 import com.example.ui.theme.LocalHangulColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -155,6 +159,7 @@ fun NumbersPhrasesScreen(
                     readyCount = uiState.vocabReadyToday,
                     dueCount = uiState.vocabReviewsDue,
                     newCount = uiState.vocabNewAvailableToday,
+                    newCardsPerBatch = uiState.prefs.srsConfig.newCardsPerBatch,
                     totalCards = uiState.vocabTotalCards,
                     nextDueMillis = uiState.vocabNextDueMillis,
                     nowMillis = uiState.nowMillis,
@@ -164,7 +169,7 @@ fun NumbersPhrasesScreen(
                         if (deck != null) {
                             val summary = uiState.vocabDeckSummaries.firstOrNull { it.deck == deck }
                             val hasScheduled = summary != null &&
-                                (summary.reviewsDueCount > 0 || summary.untouchedCount > 0)
+                                (summary.reviewsDueCount > 0 || (summary.untouchedCount > 0 && uiState.vocabNewAvailableToday > 0))
                             onStartDeckQuiz(deck, !hasScheduled)
                         } else {
                             onStartQuizAll(uiState.vocabReadyToday == 0)
@@ -185,9 +190,12 @@ fun NumbersPhrasesScreen(
             items(uiState.vocabDeckSummaries, key = { "vdeck_${it.deck.id}" }) { summary ->
                 VocabDeckCard(
                     summary = summary,
+                    newUnlockedInWindow = uiState.vocabNewAvailableToday > 0,
+                    nextNewUnlockMillis = uiState.vocabNextNewUnlockMillis,
                     nowMillis = uiState.nowMillis,
                     onClick = {
-                        val hasScheduled = summary.reviewsDueCount > 0 || summary.untouchedCount > 0
+                        val hasScheduled = summary.reviewsDueCount > 0 ||
+                            (summary.untouchedCount > 0 && uiState.vocabNewAvailableToday > 0)
                         onStartDeckQuiz(summary.deck, !hasScheduled)
                     }
                 )
@@ -492,12 +500,21 @@ private fun VocabQuickStudyCard(
     readyCount: Int,
     dueCount: Int,
     newCount: Int,
+    newCardsPerBatch: Int,
     totalCards: Int,
     nextDueMillis: Long?,
     nowMillis: Long,
     selectedDeck: HangulDeck?,
     onStartQuiz: () -> Unit
 ) {
+    val nextClockText = remember(nextDueMillis) {
+        if (nextDueMillis != null) {
+            SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(nextDueMillis))
+        } else {
+            null
+        }
+    }
+
     Card(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
@@ -515,11 +532,12 @@ private fun VocabQuickStudyCard(
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             val subtitle = if (readyCount > 0) {
-                "$dueCount due · $newCount new · Uses your hourly SRS timer"
+                "$dueCount due reviews + $newCount new (batch of $newCardsPerBatch)"
             } else if (nextDueMillis != null) {
-                "Next review ${HourlySrsScheduler.formatCountdown(nextDueMillis - nowMillis)}"
+                val atPart = if (nextClockText != null) " ($nextClockText)" else ""
+                "Next session ${HourlySrsScheduler.formatCountdown(nextDueMillis - nowMillis)}$atPart"
             } else {
                 "All $totalCards cards scheduled"
             }
@@ -536,7 +554,7 @@ private fun VocabQuickStudyCard(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .heightIn(min = 50.dp)
                     .testTag("start_vocab_quiz_button")
             ) {
                 Icon(
@@ -550,7 +568,12 @@ private fun VocabQuickStudyCard(
                     readyCount > 0 -> "Start Numbers & Phrases Quiz"
                     else -> "Practice Numbers & Phrases"
                 }
-                Text(ctaLabel, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    text = ctaLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -559,11 +582,17 @@ private fun VocabQuickStudyCard(
 @Composable
 private fun VocabDeckCard(
     summary: DeckSummary,
+    newUnlockedInWindow: Boolean,
+    nextNewUnlockMillis: Long?,
     nowMillis: Long,
     onClick: () -> Unit
 ) {
     val hasReviewsDue = summary.reviewsDueCount > 0
-    val hasNew = summary.untouchedCount > 0
+    val hasNewReady = summary.untouchedCount > 0 && newUnlockedInWindow
+    val effectiveNextDue = listOfNotNull(
+        summary.nextDueMillis,
+        if (summary.untouchedCount > 0 && !newUnlockedInWindow) nextNewUnlockMillis else null
+    ).minOrNull()
     val colors = LocalHangulColors.current
 
     Card(
@@ -574,7 +603,7 @@ private fun VocabDeckCard(
             width = 1.dp,
             color = if (hasReviewsDue) {
                 colors.sealRed.copy(alpha = 0.4f)
-            } else if (hasNew) {
+            } else if (hasNewReady) {
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
             } else {
                 MaterialTheme.colorScheme.outlineVariant
@@ -616,8 +645,11 @@ private fun VocabDeckCard(
                     Text(
                         text = summary.deck.title,
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
                     )
+
+                    Spacer(modifier = Modifier.width(8.dp))
 
                     val (badgeBg, badgeFg, badgeText) = when {
                         hasReviewsDue -> Triple(
@@ -625,15 +657,15 @@ private fun VocabDeckCard(
                             colors.sealRed,
                             "${summary.reviewsDueCount} due"
                         )
-                        hasNew -> Triple(
+                        hasNewReady -> Triple(
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
                             MaterialTheme.colorScheme.onPrimaryContainer,
                             "${summary.untouchedCount} new"
                         )
-                        summary.nextDueMillis != null -> Triple(
+                        effectiveNextDue != null -> Triple(
                             MaterialTheme.colorScheme.surfaceVariant,
                             MaterialTheme.colorScheme.onSurfaceVariant,
-                            HourlySrsScheduler.formatCountdown(summary.nextDueMillis - nowMillis)
+                            HourlySrsScheduler.formatCountdown(effectiveNextDue - nowMillis)
                         )
                         else -> Triple(
                             MaterialTheme.colorScheme.surfaceVariant,
@@ -648,18 +680,19 @@ private fun VocabDeckCard(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = badgeFg,
+                            maxLines = 1,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
 
                 Text(
                     text = "${summary.deck.koreanSubtitle} · ${summary.deck.description}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
 

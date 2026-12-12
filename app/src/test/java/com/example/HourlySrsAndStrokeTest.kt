@@ -88,4 +88,85 @@ class HourlySrsAndStrokeTest {
         val afterAgain = HourlySrsScheduler.schedule(state, ReviewRating.AGAIN, config, nowMillis = 5_000L)
         assertEquals(com.example.domain.model.MasteryStage.NEEDS_WORK, afterAgain.masteryStage(60))
     }
+
+    @Test
+    fun `anki new-card window unlocks fresh batches independently of study frequency`() {
+        val t0 = 1_000_000L
+        val oneHour = 60L * 60_000L
+        val twentyFourHours = 24L * oneHour
+
+        // Fresh window gives full batch of 10 new cards
+        val fresh = HourlySrsScheduler.computeNewCardWindow(
+            untouchedCount = 40,
+            newCardsPerBatch = 10,
+            newCardFrequencyMinutes = 24 * 60,
+            windowStartMillis = 0L,
+            introducedInWindow = 0,
+            nowMillis = t0
+        )
+        assertEquals(10, fresh.availableNewNow)
+        assertEquals(null, fresh.nextUnlockAtMillis)
+
+        // After introducing all 10 new cards, 2 hours later (reviews due, but new cards wait 24h)
+        val locked = HourlySrsScheduler.computeNewCardWindow(
+            untouchedCount = 30,
+            newCardsPerBatch = 10,
+            newCardFrequencyMinutes = 24 * 60,
+            windowStartMillis = t0,
+            introducedInWindow = 10,
+            nowMillis = t0 + 2L * oneHour
+        )
+        assertEquals(0, locked.availableNewNow)
+        assertEquals(t0 + twentyFourHours, locked.nextUnlockAtMillis)
+
+        // After 24 hours elapse, next batch of 10 new cards unlocks
+        val unlocked = HourlySrsScheduler.computeNewCardWindow(
+            untouchedCount = 30,
+            newCardsPerBatch = 10,
+            newCardFrequencyMinutes = 24 * 60,
+            windowStartMillis = t0,
+            introducedInWindow = 10,
+            nowMillis = t0 + twentyFourHours
+        )
+        assertEquals(10, unlocked.availableNewNow)
+        assertEquals(null, unlocked.nextUnlockAtMillis)
+    }
+
+    @Test
+    fun `dynamic daily card goal scales with new card count and frequencies`() {
+        val relaxed = SrsConfig(
+            baseIntervalMinutes = 120,
+            newCardsPerBatch = 5,
+            newCardFrequencyMinutes = 1440
+        )
+        val moderate = SrsConfig(
+            baseIntervalMinutes = 120,
+            newCardsPerBatch = 10,
+            newCardFrequencyMinutes = 1440
+        )
+        val intensive = SrsConfig(
+            baseIntervalMinutes = 60,
+            newCardsPerBatch = 15,
+            newCardFrequencyMinutes = 60
+        )
+
+        val relaxedGoal = HourlySrsScheduler.computeDynamicDailyGoal(relaxed)
+        val moderateGoal = HourlySrsScheduler.computeDynamicDailyGoal(moderate)
+        val intensiveGoal = HourlySrsScheduler.computeDynamicDailyGoal(intensive)
+
+        assertTrue("Expected moderate ($moderateGoal) > relaxed ($relaxedGoal)", moderateGoal > relaxedGoal)
+        assertTrue("Expected intensive ($intensiveGoal) > moderate ($moderateGoal)", intensiveGoal > moderateGoal)
+    }
+
+    @Test
+    fun `countdown formats exact hours and minutes without premature drop`() {
+        assertEquals("Due now", HourlySrsScheduler.formatCountdown(0L))
+        assertEquals("in <1m", HourlySrsScheduler.formatCountdown(30_000L))
+        // 59m 45s right after finishing a 1h session displays "in 1h"
+        assertEquals("in 1h", HourlySrsScheduler.formatCountdown(59L * 60_000L + 45_000L))
+        assertEquals("in 1h 15m", HourlySrsScheduler.formatCountdown(75L * 60_000L))
+        assertEquals("in 2h", HourlySrsScheduler.formatCountdown(120L * 60_000L))
+        assertEquals("in 1d", HourlySrsScheduler.formatCountdown(24L * 60L * 60_000L))
+    }
 }
+

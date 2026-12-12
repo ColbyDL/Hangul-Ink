@@ -40,7 +40,7 @@ data class GistResponse(
 )
 
 data class HangulBackupPayload(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val exportedAtMillis: Long,
     val totalXp: Int,
     val currentStreak: Int,
@@ -51,6 +51,8 @@ data class HangulBackupPayload(
     val easyMultiplier: Float,
     val maxIntervalHours: Int,
     val dailyReviewGoal: Int,
+    val newCardsPerBatch: Int = 10,
+    val newCardFrequencyMinutes: Int = 60,
     val cards: List<CardBackupItem>
 )
 

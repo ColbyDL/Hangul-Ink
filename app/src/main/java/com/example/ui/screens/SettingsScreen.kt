@@ -71,6 +71,7 @@ import com.example.domain.model.ReviewRating
 import com.example.domain.srs.CardSrsState
 import com.example.domain.srs.HourlySrsScheduler
 import com.example.domain.srs.SrsConfig
+import com.example.notifications.StudyReminderScheduler
 import com.example.ui.HangulUiState
 import com.example.ui.SyncBannerState
 import com.example.ui.theme.LocalHangulColors
@@ -86,6 +87,7 @@ fun SettingsScreen(
     uiState: HangulUiState,
     onSetThemeMode: (ThemeMode) -> Unit,
     onUpdateSrsConfig: (SrsConfig) -> Unit,
+    onRequestNotificationPermission: () -> Unit,
     onSelectVoiceProfile: (KoreanVoiceProfile) -> Unit,
     onTestKoreanVoice: () -> Unit,
     onPushGitHub: (token: String, gistId: String) -> Unit,
@@ -97,6 +99,9 @@ fun SettingsScreen(
     val hangulColors = LocalHangulColors.current
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
+    val hasNotificationPermission = remember(uiState.nowMillis, config.studyRemindersEnabled) {
+        StudyReminderScheduler.hasNotificationPermission(context)
+    }
 
     var tokenInput by remember(uiState.prefs.githubToken) { mutableStateOf(uiState.prefs.githubToken) }
     var gistIdInput by remember(uiState.prefs.githubGistId) { mutableStateOf(uiState.prefs.githubGistId) }
@@ -351,8 +356,9 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. CUSTOMIZABLE HOURLY SRS ENGINE
-            SettingsSectionCard(title = "Hourly SRS Timing") {
+            // 3. CUSTOMIZABLE ANKI-STYLE STUDY & NEW-CARD SCHEDULE
+            SettingsSectionCard(title = "Study Schedule & SRS") {
+                // 3A. Study / Review Frequency
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -360,16 +366,17 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Base 'Good' Interval",
+                            text = "Study Frequency (Reviews)",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Replaces Anki's 1-day default with a shorter hourly timeframe",
+                            text = "How soon studied cards return on 'Good' after you finish a session",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.primaryContainer
@@ -386,13 +393,11 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Quick Preset Chips (15m, 30m, 1h, 2h, 4h, 6h, 12h, 24h)
-                val basePresets = listOf(15, 30, 60, 120, 240, 360, 720, 1440)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    basePresets.forEach { mins ->
+                    HourlySrsScheduler.STUDY_FREQUENCY_PRESETS_MIN.forEach { mins ->
                         FilterChip(
                             selected = config.baseIntervalMinutes == mins,
                             onClick = { onUpdateSrsConfig(config.copy(baseIntervalMinutes = mins)) },
@@ -406,7 +411,6 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Fine-tuning slider (10 minutes to 24 hours in 10-minute increments)
                 val sliderValue = config.baseIntervalMinutes.coerceIn(10, 1440).toFloat()
                 Slider(
                     value = sliderValue,
@@ -445,6 +449,223 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // 3B. Anki-Style New Cards per Session (5, 10, 15, 20)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "New Cards per Batch",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Brand-new cards paired with all due review cards (like Anki)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = "${config.newCardsPerBatch} new",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    HourlySrsScheduler.NEW_CARD_BATCH_OPTIONS.forEach { count ->
+                        FilterChip(
+                            selected = config.newCardsPerBatch == count,
+                            onClick = { onUpdateSrsConfig(config.copy(newCardsPerBatch = count)) },
+                            label = { Text("$count cards") },
+                            modifier = Modifier.testTag("new_cards_batch_$count")
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // 3C. New Card Frequency (independent from Study Frequency)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "New Card Frequency",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "How often a fresh batch of ${config.newCardsPerBatch} brand-new cards unlocks",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = HourlySrsScheduler.formatDurationMinutes(config.newCardFrequencyMinutes.toDouble()),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    HourlySrsScheduler.NEW_CARD_FREQUENCY_PRESETS_MIN.forEach { mins ->
+                        FilterChip(
+                            selected = config.newCardFrequencyMinutes == mins,
+                            onClick = { onUpdateSrsConfig(config.copy(newCardFrequencyMinutes = mins)) },
+                            label = {
+                                Text(HourlySrsScheduler.formatDurationMinutes(mins.toDouble()))
+                            },
+                            modifier = Modifier.testTag("new_card_freq_${mins}m")
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Dynamic Card Goal Summary
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val studyFreqLabel = HourlySrsScheduler.formatDurationMinutes(config.baseIntervalMinutes.toDouble())
+                    val newFreqLabel = HourlySrsScheduler.formatDurationMinutes(config.newCardFrequencyMinutes.toDouble())
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Text(
+                            text = "Dynamic Daily Goal: ${uiState.dynamicDailyGoal} cards",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        Text(
+                            text = "Updates automatically from your settings: study reviews every $studyFreqLabel + ${config.newCardsPerBatch} new cards every $newFreqLabel.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // 3D. Study Reminder Notifications
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Study Reminder Notifications",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Starts timer after each session and notifies you when the next one is ready",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = config.studyRemindersEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateSrsConfig(config.copy(studyRemindersEnabled = enabled))
+                            if (enabled && !hasNotificationPermission) {
+                                onRequestNotificationPermission()
+                            }
+                        },
+                        modifier = Modifier.testTag("toggle_study_reminders")
+                    )
+                }
+
+                if (config.studyRemindersEnabled) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    if (!hasNotificationPermission) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Allow notifications so Android can alert you when your next session is due.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = onRequestNotificationPermission,
+                                    modifier = Modifier.testTag("allow_notifications_button")
+                                ) {
+                                    Text("Allow")
+                                }
+                            }
+                        }
+                    } else if (uiState.prefs.nextReminderAtMillis > uiState.nowMillis) {
+                        val clockStr = remember(uiState.prefs.nextReminderAtMillis) {
+                            SimpleDateFormat("h:mm a", Locale.getDefault())
+                                .format(Date(uiState.prefs.nextReminderAtMillis))
+                        }
+                        val countdownStr = HourlySrsScheduler.formatCountdown(
+                            uiState.prefs.nextReminderAtMillis - uiState.nowMillis
+                        )
+                        Text(
+                            text = "Next reminder scheduled $countdownStr (around $clockStr).",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Text(
+                            text = "A reminder will be set automatically when you finish a study session.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
@@ -491,26 +712,6 @@ fun SettingsScreen(
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
-
-                // Daily Review Goal
-                Text(
-                    text = "Daily Review Goal",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(10, 20, 35, 50).forEach { goal ->
-                        FilterChip(
-                            selected = config.dailyReviewGoal == goal,
-                            onClick = { onUpdateSrsConfig(config.copy(dailyReviewGoal = goal)) },
-                            label = { Text("$goal cards") },
-                            modifier = Modifier.testTag("daily_goal_$goal")
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -521,7 +722,8 @@ fun SettingsScreen(
                 ) {
                     Text(
                         text = "Auto-play Korean audio on reveal",
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
                     )
                     Switch(
                         checked = config.autoPlayAudio,
@@ -537,7 +739,8 @@ fun SettingsScreen(
                 ) {
                     Text(
                         text = "Auto-animate strokes on reveal",
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
                     )
                     Switch(
                         checked = config.showStrokeOnReveal,
